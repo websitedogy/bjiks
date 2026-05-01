@@ -309,8 +309,4 @@ document.querySelector('.notification-btn')?.addEventListener('click', function(
     // Implement notification dropdown here
     console.log('Notifications clicked');
 });
-
-
-
-ramesh ramesh
 </script>
