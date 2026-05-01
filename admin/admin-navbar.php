@@ -310,7 +310,4 @@ document.querySelector('.notification-btn')?.addEventListener('click', function(
     console.log('Notifications clicked');
 });
 
-
-
-ramesh ramesh
 </script>
