@@ -2,16 +2,7 @@
 // register.php - BJIKS Author & Peer Reviewer Registration
 // Include DB connection: require_once 'db.php';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Register – BJIKS Portal | RASA</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
-  <style>
+
     /* BJIKS Color Scheme - Same as index.php */
     :root {
       --navy: #002147;
