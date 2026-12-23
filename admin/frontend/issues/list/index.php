@@ -607,6 +607,10 @@ try {
                                         <a href="../editor/?issue_id=<?php echo $issue['id']; ?>" class="btn btn-sm btn-info" title="Page Editor">
                                             <i class="fas fa-code"></i> Page
                                         </a>
+                                        <!-- Manual Page Builder -->
+                                        <a href="../builder/?issue_id=<?php echo $issue['id']; ?>" class="btn btn-sm btn-gold" title="Manual Page Builder (No Code)">
+                                            <i class="fas fa-sliders-h"></i> Manual
+                                        </a>
                                         <!-- Toggle Status -->
                                         <a href="?action=toggle_status&id=<?php echo $issue['id']; ?>"
                                            class="btn btn-sm <?php echo $issue['status'] === 'published' ? 'btn-warning' : 'btn-success'; ?>"

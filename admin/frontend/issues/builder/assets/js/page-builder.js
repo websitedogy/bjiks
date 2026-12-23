@@ -1,0 +1,991 @@
+(function () {
+    const cfg = window.BJIKS_PAGE_BUILDER || {};
+    const ISSUE_ID = Number(cfg.issueId || 0);
+    const UPLOAD_URL = cfg.uploadUrl || '';
+    const PREVIEW_URL = cfg.previewUrl || '';
+    const init = cfg.initialData || {};
+
+    let state = {
+        authors: Array.isArray(init.authors) && init.authors.length ? init.authors : [{ name: '', citation_name: '', orcid_url: '', affiliation: '', sup: '' }],
+        editors: Array.isArray(init.editors) && init.editors.length ? init.editors : [{ name: '', university: '', scholar_url: '' }],
+        reviewers: Array.isArray(init.reviewers) && init.reviewers.length ? init.reviewers : [{ name: '', university: '', scholar_url: '' }],
+        sections: Array.isArray(init.sections) && init.sections.length ? init.sections : [{ heading: '1. Introduction', anchor: 'introduction', mode: 'rich', content: '' }],
+        body_mode: init.body_mode === 'html' ? 'html' : 'sections',
+        references_mode: (init.references_mode === 'lines' || init.references_mode === 'html') ? init.references_mode : 'rich',
+    };
+
+    let abstractRte = null;
+    let referencesRte = null;
+    let sectionRtes = {};
+    let rteCounter = 0;
+
+    function esc(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function stripTags(html) {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = String(html || '');
+        return (tmp.textContent || tmp.innerText || '').replace(/\s+/g, ' ').trim();
+    }
+
+    function slugify(str) {
+        return String(str || '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') || 'section';
+    }
+
+    function val(id) {
+        const el = document.getElementById(id);
+        return el ? el.value.trim() : '';
+    }
+
+    function setVal(id, v) {
+        const el = document.getElementById(id);
+        if (el) el.value = v == null ? '' : String(v);
+    }
+
+    function textBlockToHtml(text) {
+        const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+        const out = [];
+        let buf = [];
+
+        function flushPara() {
+            if (!buf.length) return;
+            const joined = buf.join(' ').trim();
+            if (joined) {
+                out.push('<p>' + esc(joined) + '</p>');
+            }
+            buf = [];
+        }
+
+        lines.forEach(function (line) {
+            const trimmed = line.trim();
+            if (trimmed === '') {
+                flushPara();
+            } else if (trimmed.startsWith('#### ')) {
+                flushPara();
+                out.push('<h4>' + esc(trimmed.slice(5).trim()) + '</h4>');
+            } else if (trimmed.startsWith('### ')) {
+                flushPara();
+                out.push('<h3>' + esc(trimmed.slice(4).trim()) + '</h3>');
+            } else {
+                buf.push(trimmed);
+            }
+        });
+        flushPara();
+        return out.join('\n');
+    }
+
+    function ensureHtml(raw) {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        if (/<(p|h[1-6]|ul|ol|li|div|blockquote|em|strong|b|i|a|table)\b/i.test(s)) {
+            return s;
+        }
+        return textBlockToHtml(s);
+    }
+
+    /**
+     * Self-hosted TinyMCE Rich Text Editor with full formatting, tables, lists, links, images & code view
+     */
+    function createRichEditor(hostEl, opts) {
+        const options = opts || {};
+        const minHeight = options.minHeight || 260;
+        const editorId = 'bjiks-rte-' + (++rteCounter);
+        const initialHtml = ensureHtml(options.initialHtml || '');
+
+        hostEl.innerHTML = '';
+        const ta = document.createElement('textarea');
+        ta.id = editorId;
+        ta.className = 'form-control';
+        ta.value = initialHtml;
+        hostEl.appendChild(ta);
+
+        if (typeof window.tinymce !== 'undefined') {
+            window.tinymce.init({
+                selector: '#' + editorId,
+                base_url: './assets/vendor/tinymce',
+                suffix: '.min',
+                height: minHeight,
+                menubar: 'file edit view insert format tools table help',
+                branding: false,
+                promotion: false,
+                relative_urls: false,
+                remove_script_host: false,
+                convert_urls: false,
+                plugins: [
+                    'advlist', 'autolink', 'lists', 'link', 'image', 'charmap', 'preview',
+                    'anchor', 'searchreplace', 'visualblocks', 'code', 'fullscreen',
+                    'insertdatetime', 'media', 'table', 'wordcount'
+                ],
+                toolbar:
+                    'undo redo | blocks fontsize | bold italic underline strikethrough | ' +
+                    'forecolor backcolor | alignleft aligncenter alignright alignjustify | ' +
+                    'bullist numlist outdent indent | link image table blockquote charmap | ' +
+                    'removeformat code fullscreen',
+                content_style:
+                    "body { font-family: 'Libre Baskerville', Georgia, serif; font-size: 14px; line-height: 1.6; color: #2c3e50; } " +
+                    "h2, h3, h4 { color: #1A2A44; } " +
+                    "a { color: #0056b3; }",
+                placeholder: options.placeholder || 'Start typing...',
+                images_upload_handler: function (blobInfo) {
+                    return new Promise(function (resolve, reject) {
+                        if (!UPLOAD_URL) {
+                            reject('Upload URL not configured');
+                            return;
+                        }
+                        const fd = new FormData();
+                        fd.append('issue_id', String(ISSUE_ID));
+                        fd.append('image', blobInfo.blob(), blobInfo.filename());
+                        fetch(UPLOAD_URL, { method: 'POST', body: fd })
+                            .then(function (res) { return res.json(); })
+                            .then(function (data) {
+                                if (data && data.ok && data.image && data.image.path) {
+                                    resolve(data.image.path);
+                                } else if (data && data.ok && data.path) {
+                                    resolve(data.path);
+                                } else {
+                                    reject((data && data.error) || 'Image upload failed');
+                                }
+                            })
+                            .catch(function (err) {
+                                reject('Upload error: ' + err.message);
+                            });
+                    });
+                },
+                setup: function (editor) {
+                    editor.on('change input undo redo keyup', function () {
+                        if (typeof options.onChange === 'function') {
+                            options.onChange(editor.getContent());
+                        }
+                    });
+                },
+            });
+        }
+
+        return {
+            id: editorId,
+            getHtml: function () {
+                if (typeof window.tinymce !== 'undefined') {
+                    const inst = window.tinymce.get(editorId);
+                    if (inst) {
+                        return inst.getContent().trim();
+                    }
+                }
+                return ta.value.trim();
+            },
+            destroy: function () {
+                if (typeof window.tinymce !== 'undefined') {
+                    const inst = window.tinymce.get(editorId);
+                    if (inst) {
+                        inst.remove();
+                    }
+                }
+            },
+        };
+    }
+
+    function populateStaticFields() {
+        setVal('f-title', init.title);
+        setVal('f-volume', init.volume);
+        setVal('f-issue', init.issue);
+        setVal('f-month-range', init.month_range);
+        setVal('f-year', init.year);
+        setVal('f-doi', init.doi);
+        setVal('f-article-class', init.article_class);
+        setVal('f-first-page', init.first_page);
+        setVal('f-last-page', init.last_page);
+        setVal('f-public-code', init.public_code);
+        setVal('f-pub-date-iso', init.pub_date_iso);
+        setVal('f-corresponding-email', init.corresponding_email);
+        setVal('f-pdf-url', init.pdf_url);
+        setVal('f-date-received', init.date_received);
+        setVal('f-date-revised', init.date_revised);
+        setVal('f-date-accepted', init.date_accepted);
+        setVal('f-date-published', init.date_published);
+        setVal('f-keywords', init.keywords);
+        setVal('f-raw-body-html', init.raw_body_html);
+        setVal('f-conflict', init.conflict_of_interest);
+        setVal('f-funding', init.funding_statement);
+        setVal('f-acknowledgement', init.acknowledgement);
+        setVal('f-contribution', init.authors_contribution);
+        setVal('f-references-lines', init.references_lines);
+        setVal('f-references-html', init.references_html);
+        setVal('f-apa', init.apa_citation);
+        setVal('f-copyright-year', init.copyright_year);
+    }
+
+    function renderAuthors() {
+        const box = document.getElementById('authors-list');
+        box.innerHTML = '';
+        state.authors.forEach(function (a, idx) {
+            const item = document.createElement('div');
+            item.className = 'repeater-item';
+            item.innerHTML =
+                '<div class="repeater-item-head">' +
+                    '<span class="repeater-badge">Author #' + (idx + 1) + '</span>' +
+                    '<div class="repeater-controls">' +
+                        (state.authors.length > 1 ? '<button type="button" class="btn btn-sm btn-danger" onclick="removeAuthorRow(' + idx + ')"><i class="fas fa-trash"></i></button>' : '') +
+                    '</div>' +
+                '</div>' +
+                '<div class="grid-4">' +
+                    '<div class="form-group"><label>Full Name</label><input type="text" class="form-control" value="' + esc(a.name) + '" oninput="updateAuthor(' + idx + ',\'name\',this.value)" placeholder="Nithyanandam Kummari"></div>' +
+                    '<div class="form-group"><label>Scholar Citation Name (Last, First)</label><input type="text" class="form-control" value="' + esc(a.citation_name) + '" oninput="updateAuthor(' + idx + ',\'citation_name\',this.value)" placeholder="Kummari, Nithyanandam"></div>' +
+                    '<div class="form-group"><label>ORCID URL (optional)</label><input type="text" class="form-control" value="' + esc(a.orcid_url) + '" oninput="updateAuthor(' + idx + ',\'orcid_url\',this.value)" placeholder="https://orcid.org/0000-..."></div>' +
+                    '<div class="form-group"><label>Superscript # (optional)</label><input type="text" class="form-control" value="' + esc(a.sup) + '" oninput="updateAuthor(' + idx + ',\'sup\',this.value)" placeholder="1"></div>' +
+                '</div>' +
+                '<div class="form-group" style="margin-bottom:0;"><label>Affiliation / Department &amp; University</label><input type="text" class="form-control" value="' + esc(a.affiliation) + '" oninput="updateAuthor(' + idx + ',\'affiliation\',this.value)" placeholder="Department of Sociology, Osmania University, Hyderabad, Telangana. 500007"></div>';
+            box.appendChild(item);
+        });
+    }
+
+    function renderPeople(type) {
+        const listId = type === 'editors' ? 'editors-list' : 'reviewers-list';
+        const label = type === 'editors' ? 'Editor' : 'Reviewer';
+        const box = document.getElementById(listId);
+        box.innerHTML = '';
+        state[type].forEach(function (p, idx) {
+            const item = document.createElement('div');
+            item.className = 'repeater-item';
+            item.innerHTML =
+                '<div class="repeater-item-head">' +
+                    '<span class="repeater-badge">' + label + ' #' + (idx + 1) + '</span>' +
+                    '<div class="repeater-controls">' +
+                        (state[type].length > 1 ? '<button type="button" class="btn btn-sm btn-danger" onclick="removePersonRow(\'' + type + '\',' + idx + ')"><i class="fas fa-trash"></i></button>' : '') +
+                    '</div>' +
+                '</div>' +
+                '<div class="grid-3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;">' +
+                    '<div class="form-group" style="margin-bottom:0;"><label>Name</label><input type="text" class="form-control" value="' + esc(p.name) + '" oninput="updatePerson(\'' + type + '\',' + idx + ',\'name\',this.value)" placeholder="Dr. Srinivas Katherasala"></div>' +
+                    '<div class="form-group" style="margin-bottom:0;"><label>University / Institution</label><input type="text" class="form-control" value="' + esc(p.university) + '" oninput="updatePerson(\'' + type + '\',' + idx + ',\'university\',this.value)" placeholder="Osmania University"></div>' +
+                    '<div class="form-group" style="margin-bottom:0;"><label>Google Scholar URL (optional)</label><input type="text" class="form-control" value="' + esc(p.scholar_url) + '" oninput="updatePerson(\'' + type + '\',' + idx + ',\'scholar_url\',this.value)" placeholder="Auto-search if blank"></div>' +
+                '</div>';
+            box.appendChild(item);
+        });
+    }
+
+    function syncAndDestroySectionRtes() {
+        Object.keys(sectionRtes).forEach(function (idx) {
+            const rte = sectionRtes[idx];
+            if (rte) {
+                if (state.sections[idx] && state.sections[idx].mode !== 'html') {
+                    state.sections[idx].content = rte.getHtml();
+                }
+                rte.destroy();
+            }
+        });
+        sectionRtes = {};
+    }
+
+    function renderSections() {
+        syncAndDestroySectionRtes();
+
+        const box = document.getElementById('sections-list');
+        box.innerHTML = '';
+
+        state.sections.forEach(function (sec, idx) {
+            const item = document.createElement('div');
+            item.className = 'repeater-item';
+            const isHtml = sec.mode === 'html';
+            item.innerHTML =
+                '<div class="repeater-item-head">' +
+                    '<span class="repeater-badge">Section #' + (idx + 1) + '</span>' +
+                    '<div class="repeater-controls">' +
+                        '<select class="form-control" style="width:auto;padding:4px 8px;font-size:12px;" onchange="updateSection(' + idx + ',\'mode\',this.value)">' +
+                            '<option value="rich"' + (!isHtml ? ' selected' : '') + '>Rich Editor (TinyMCE)</option>' +
+                            '<option value="html"' + (isHtml ? ' selected' : '') + '>Raw HTML</option>' +
+                        '</select>' +
+                        (idx > 0 ? '<button type="button" class="btn btn-sm btn-secondary" title="Move Up" onclick="moveSection(' + idx + ',-1)"><i class="fas fa-arrow-up"></i></button>' : '') +
+                        (idx < state.sections.length - 1 ? '<button type="button" class="btn btn-sm btn-secondary" title="Move Down" onclick="moveSection(' + idx + ',1)"><i class="fas fa-arrow-down"></i></button>' : '') +
+                        (state.sections.length > 1 ? '<button type="button" class="btn btn-sm btn-danger" title="Remove" onclick="removeSectionRow(' + idx + ')"><i class="fas fa-trash"></i></button>' : '') +
+                    '</div>' +
+                '</div>' +
+                '<div class="grid-2">' +
+                    '<div class="form-group"><label>Section Heading</label><input type="text" class="form-control" value="' + esc(sec.heading) + '" oninput="updateSection(' + idx + ',\'heading\',this.value)" placeholder="1. Introduction"></div>' +
+                    '<div class="form-group"><label>Anchor ID (optional)</label><input type="text" class="form-control" value="' + esc(sec.anchor) + '" oninput="updateSection(' + idx + ',\'anchor\',this.value)" placeholder="introduction"></div>' +
+                '</div>' +
+                '<div class="form-group" style="margin-bottom:0;">' +
+                    '<label>' + (isHtml ? 'Section HTML Content' : 'Section Content') + '</label>' +
+                    '<div class="section-editor-host"></div>' +
+                '</div>';
+
+            box.appendChild(item);
+
+            const host = item.querySelector('.section-editor-host');
+            if (isHtml) {
+                const ta = document.createElement('textarea');
+                ta.className = 'form-control code-textarea';
+                ta.rows = 10;
+                ta.placeholder = '<p>HTML content...</p>';
+                ta.value = sec.content || '';
+                ta.addEventListener('input', function () {
+                    state.sections[idx].content = ta.value;
+                });
+                host.appendChild(ta);
+            } else {
+                sectionRtes[idx] = createRichEditor(host, {
+                    minHeight: 300,
+                    placeholder: 'Write section content here...',
+                    initialHtml: sec.content || '',
+                    onChange: function (html) {
+                        state.sections[idx].content = html;
+                    },
+                });
+            }
+        });
+    }
+
+    window.addAuthorRow = function () {
+        state.authors.push({ name: '', citation_name: '', orcid_url: '', affiliation: '', sup: String(state.authors.length + 1) });
+        renderAuthors();
+    };
+    window.removeAuthorRow = function (idx) {
+        state.authors.splice(idx, 1);
+        renderAuthors();
+    };
+    window.updateAuthor = function (idx, key, value) {
+        state.authors[idx][key] = value;
+    };
+
+    window.addPersonRow = function (type) {
+        state[type].push({ name: '', university: '', scholar_url: '' });
+        renderPeople(type);
+    };
+    window.removePersonRow = function (type, idx) {
+        state[type].splice(idx, 1);
+        renderPeople(type);
+    };
+    window.updatePerson = function (type, idx, key, value) {
+        state[type][idx][key] = value;
+    };
+
+    window.addSectionRow = function () {
+        syncAndDestroySectionRtes();
+        state.sections.push({ heading: '', anchor: '', mode: 'rich', content: '' });
+        renderSections();
+    };
+    window.removeSectionRow = function (idx) {
+        syncAndDestroySectionRtes();
+        state.sections.splice(idx, 1);
+        renderSections();
+    };
+    window.updateSection = function (idx, key, value) {
+        if (key === 'mode') {
+            syncAndDestroySectionRtes();
+            state.sections[idx][key] = value;
+            renderSections();
+        } else {
+            state.sections[idx][key] = value;
+        }
+    };
+    window.moveSection = function (idx, dir) {
+        const target = idx + dir;
+        if (target < 0 || target >= state.sections.length) return;
+        syncAndDestroySectionRtes();
+        const tmp = state.sections[idx];
+        state.sections[idx] = state.sections[target];
+        state.sections[target] = tmp;
+        renderSections();
+    };
+
+    window.setBodyMode = function (mode) {
+        state.body_mode = mode === 'html' ? 'html' : 'sections';
+        document.querySelectorAll('[data-body-mode]').forEach(function (b) {
+            b.classList.toggle('active', b.getAttribute('data-body-mode') === state.body_mode);
+        });
+        document.getElementById('body-mode-sections').style.display = state.body_mode === 'sections' ? 'block' : 'none';
+        document.getElementById('body-mode-html').style.display = state.body_mode === 'html' ? 'block' : 'none';
+    };
+
+    window.setReferencesMode = function (mode) {
+        state.references_mode = (mode === 'lines' || mode === 'html') ? mode : 'rich';
+        document.querySelectorAll('[data-ref-mode]').forEach(function (b) {
+            b.classList.toggle('active', b.getAttribute('data-ref-mode') === state.references_mode);
+        });
+        document.getElementById('ref-mode-rich').style.display = state.references_mode === 'rich' ? 'block' : 'none';
+        document.getElementById('ref-mode-lines').style.display = state.references_mode === 'lines' ? 'block' : 'none';
+        document.getElementById('ref-mode-html').style.display = state.references_mode === 'html' ? 'block' : 'none';
+    };
+
+    window.autoGenerateApa = function () {
+        const names = state.authors
+            .map(function (a) { return (a.citation_name || a.name || '').trim(); })
+            .filter(Boolean)
+            .join(', ');
+        const year = val('f-year') || '2026';
+        const title = val('f-title');
+        const vol = val('f-volume') || '1';
+        const iss = val('f-issue') || '1';
+        const fp = val('f-first-page');
+        const lp = val('f-last-page');
+        const pages = fp && lp ? ', ' + fp + '-' + lp : '';
+        const doi = val('f-doi');
+        const doiPart = doi ? ', https://doi.org/' + doi : '';
+        const apa = (names ? names + ' ' : '') + '(' + year + '). ' + title + '. Bharat Journal of Integrated Knowledge Systems, ' + vol + '(' + iss + ')' + pages + doiPart;
+        setVal('f-apa', apa);
+    };
+
+    function collectData() {
+        state.sections.forEach(function (s, idx) {
+            if (s.mode !== 'html' && sectionRtes[idx]) {
+                s.content = sectionRtes[idx].getHtml();
+            }
+        });
+
+        return {
+            public_code: val('f-public-code') || '1101',
+            title: val('f-title'),
+            volume: val('f-volume') || '1',
+            issue: val('f-issue') || '1',
+            month_range: val('f-month-range'),
+            year: val('f-year'),
+            doi: val('f-doi'),
+            article_class: val('f-article-class') || 'Research',
+            first_page: val('f-first-page'),
+            last_page: val('f-last-page'),
+            pub_date_iso: val('f-pub-date-iso'),
+            authors: state.authors,
+            editors: state.editors,
+            reviewers: state.reviewers,
+            corresponding_email: val('f-corresponding-email'),
+            date_received: val('f-date-received'),
+            date_revised: val('f-date-revised'),
+            date_accepted: val('f-date-accepted'),
+            date_published: val('f-date-published'),
+            pdf_url: val('f-pdf-url'),
+            abstract: abstractRte ? abstractRte.getHtml() : '',
+            keywords: val('f-keywords'),
+            body_mode: state.body_mode,
+            sections: state.sections,
+            raw_body_html: document.getElementById('f-raw-body-html').value,
+            conflict_of_interest: val('f-conflict'),
+            funding_statement: val('f-funding'),
+            acknowledgement: val('f-acknowledgement'),
+            authors_contribution: val('f-contribution'),
+            references_mode: state.references_mode,
+            references_rich: referencesRte ? referencesRte.getHtml() : '',
+            references_lines: document.getElementById('f-references-lines').value,
+            references_html: document.getElementById('f-references-html').value,
+            apa_citation: val('f-apa'),
+            copyright_year: val('f-copyright-year') || new Date().getFullYear().toString(),
+        };
+    }
+
+    function buildArticleHtml(d) {
+        const code = d.public_code || '1101';
+        const canonicalUrl = 'https://www.bjiks.org/article-view.php?' + encodeURIComponent(code);
+        const doiUrl = d.doi ? 'https://doi.org/' + d.doi : '#';
+        const plainAbstract = stripTags(d.abstract);
+
+        const metaAuthors = d.authors
+            .filter(function (a) { return a.name.trim() !== ''; })
+            .map(function (a) {
+                const cit = (a.citation_name || a.name).trim();
+                return '<meta name="citation_author" content="' + esc(cit) + '">';
+            })
+            .join('\n    ');
+
+        const bannerAuthors = d.authors
+            .filter(function (a) { return a.name.trim() !== ''; })
+            .map(function (a) {
+                const orcidHref = a.orcid_url.trim()
+                    ? a.orcid_url.trim()
+                    : 'https://orcid.org/orcid-search/search?searchQuery=' + encodeURIComponent(a.name.trim());
+                const supHtml = a.sup.trim() ? '<sup>' + esc(a.sup.trim()) + '</sup>' : '';
+                return '<a href="' + esc(orcidHref) + '" target="_blank" class="author-name">' + esc(a.name.trim()) + supHtml + '</a>\n' +
+                    '            <a href="' + esc(orcidHref) + '" target="_blank">\n' +
+                    '                <img src="https://orcid.org/assets/vectors/orcid.logo.icon.svg" class="orcid-icon" alt="ORCID icon">\n' +
+                    '            </a>';
+            })
+            .join(' &nbsp;&nbsp; ');
+
+        const bannerAffiliations = d.authors
+            .filter(function (a) { return a.affiliation.trim() !== ''; })
+            .map(function (a) {
+                const supHtml = a.sup.trim() ? '<sup>' + esc(a.sup.trim()) + '</sup> ' : '';
+                return supHtml + esc(a.affiliation.trim()) + ' <br>';
+            })
+            .join('\n            ');
+
+        const metaParts = [
+            'Volume No: ' + esc(d.volume),
+            'Issue No: ' + esc(d.issue),
+            d.month_range ? esc(d.month_range) : '',
+            d.year ? esc(d.year) : '',
+            d.doi ? 'DOI: ' + esc(d.doi) : '',
+        ].filter(Boolean).join(' | ');
+
+        function renderPersonBlock(label, list) {
+            return list
+                .filter(function (p) { return p.name.trim() !== ''; })
+                .map(function (p) {
+                    const href = p.scholar_url.trim()
+                        ? p.scholar_url.trim()
+                        : 'https://scholar.google.com/scholar?q=' + encodeURIComponent(p.name.trim());
+                    return '        <div class="side-item">\n' +
+                        '            <span class="side-label">' + esc(label) + '</span>\n' +
+                        '            <span class="side-value"><a href="' + esc(href) + '" target="_blank" class="scholar-link">' + esc(p.name.trim()) + '</a></span>\n' +
+                        (p.university.trim() ? '            <span class="side-value">' + esc(p.university.trim()) + '</span>\n' : '') +
+                        '        </div>';
+                })
+                .join('\n');
+        }
+
+        const editorsHtml = renderPersonBlock('Edited by', d.editors);
+        const reviewersHtml = renderPersonBlock('Reviewed by', d.reviewers);
+
+        const dateItems = [
+            ['Received', d.date_received],
+            ['Revised', d.date_revised],
+            ['Accepted', d.date_accepted],
+            ['Published', d.date_published],
+        ].filter(function (pair) { return pair[1].trim() !== ''; })
+            .map(function (pair) {
+                return '        <div class="side-item">\n' +
+                    '            <span class="side-label">' + esc(pair[0]) + '</span>\n' +
+                    '            <span class="side-value">' + esc(pair[1].trim()) + '</span>\n' +
+                    '        </div>';
+            }).join('\n');
+
+        let bodyHtml = '';
+        if (d.body_mode === 'html') {
+            bodyHtml = d.raw_body_html || '';
+        } else {
+            bodyHtml = d.sections
+                .filter(function (s) { return s.heading.trim() !== '' || s.content.trim() !== ''; })
+                .map(function (s) {
+                    const id = s.anchor.trim() || slugify(s.heading);
+                    const inner = ensureHtml(s.content);
+                    return '        <section id="' + esc(id) + '">\n' +
+                        (s.heading.trim() ? '            <h2>' + esc(s.heading.trim()) + '</h2>\n' : '') +
+                        '            ' + inner + '\n' +
+                        '        </section>';
+                }).join('\n\n');
+        }
+
+        const statements = [
+            ['Conflict of Interest', d.conflict_of_interest],
+            ['Funding Statement', d.funding_statement],
+            ['Acknowledgement', d.acknowledgement],
+            ['Authors\u2019 Contribution', d.authors_contribution],
+        ].filter(function (pair) { return pair[1].trim() !== ''; })
+            .map(function (pair) {
+                return '        <section id="' + esc(slugify(pair[0])) + '">\n' +
+                    '            <h3>' + esc(pair[0]) + '</h3>\n' +
+                    '            <p>' + esc(pair[1].trim()) + '</p>\n' +
+                    '        </section>';
+            }).join('\n\n');
+
+        let referencesSection = '';
+        if (d.references_mode === 'rich' && d.references_rich.trim() !== '') {
+            referencesSection = '        <section id="references" style="margin: 40px 0; font-family: \'Libre Baskerville\', serif; border-top: 2px solid var(--rasa-navy); padding-top: 30px;">\n' +
+                '            <h2 style="color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px;">References</h2>\n' +
+                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 2; text-align: justify; font-size: 0.95rem;">\n' +
+                '                ' + ensureHtml(d.references_rich) + '\n' +
+                '            </div>\n' +
+                '        </section>';
+        } else if (d.references_mode === 'html' && d.references_html.trim() !== '') {
+            referencesSection = '        <section id="references" style="margin: 40px 0; font-family: \'Libre Baskerville\', serif; border-top: 2px solid var(--rasa-navy); padding-top: 30px;">\n' +
+                '            <h2 style="color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px;">References</h2>\n' +
+                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 2; text-align: justify; font-size: 0.95rem;">\n' +
+                '                ' + d.references_html.trim() + '\n' +
+                '            </div>\n' +
+                '        </section>';
+        } else if (d.references_lines.trim() !== '') {
+            const refItems = d.references_lines
+                .replace(/\r\n/g, '\n')
+                .split('\n')
+                .map(function (l) { return l.trim(); })
+                .filter(Boolean)
+                .map(function (line) {
+                    const pipeIdx = line.indexOf('|');
+                    if (pipeIdx > 0 && pipeIdx < 40 && !line.slice(0, pipeIdx).includes(' ')) {
+                        const refId = line.slice(0, pipeIdx).trim();
+                        const refText = line.slice(pipeIdx + 1).trim();
+                        return '                <p id="' + esc(refId) + '">' + esc(refText) + '</p>';
+                    }
+                    return '                <p>' + esc(line) + '</p>';
+                }).join('\n');
+            referencesSection = '        <section id="references" style="margin: 40px 0; font-family: \'Libre Baskerville\', serif; border-top: 2px solid var(--rasa-navy); padding-top: 30px;">\n' +
+                '            <h2 style="color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px;">References</h2>\n' +
+                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 2; text-align: justify; font-size: 0.95rem;">\n' +
+                refItems + '\n' +
+                '            </div>\n' +
+                '        </section>';
+        }
+
+        const safeJson = JSON.stringify(d).replace(/<\//g, '<\\/');
+
+        return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- HIGHWIRE PRESS GOOGLE SCHOLAR TAGS -->
+    <meta name="citation_title" content="${esc(d.title)}">
+    ${metaAuthors}
+    ${d.pub_date_iso ? `<meta name="citation_publication_date" content="${esc(d.pub_date_iso)}">` : ''}
+    <meta name="citation_journal_title" content="Bharat Journal of Integrated Knowledge Systems">
+    <meta name="citation_publisher" content="Refined-Research &amp; Analytical Support Associates Private Limited">
+    <meta name="citation_volume" content="${esc(d.volume)}">
+    <meta name="citation_issue" content="${esc(d.issue)}">
+    ${d.first_page ? `<meta name="citation_firstpage" content="${esc(d.first_page)}">` : ''}
+    ${d.last_page ? `<meta name="citation_lastpage" content="${esc(d.last_page)}">` : ''}
+    <meta name="citation_issn" content="3139-4248">
+    ${d.doi ? `<meta name="citation_doi" content="${esc(d.doi)}">` : ''}
+    ${d.pdf_url ? `<meta name="citation_pdf_url" content="${esc(d.pdf_url)}">` : ''}
+    <meta name="citation_abstract_html_url" content="${esc(canonicalUrl)}">
+    <meta name="citation_language" content="en">
+    <meta name="citation_publisher_ringgold" content="857209">
+    <meta name="citation_publisher_isni" content="0000 0005 3173 3941">
+    <meta name="citation_publisher_isni_url" content="https://isni.org/isni/0000000531733941">
+
+    <title>${esc(d.title)} | BJIKS</title>
+    <meta name="description" content="${esc(plainAbstract)}">
+    ${d.keywords ? `<meta name="keywords" content="${esc(d.keywords)}">` : ''}
+
+    <meta property="og:title" content="${esc(d.title)}">
+    <meta property="og:description" content="${esc(plainAbstract)}">
+    <meta property="og:url" content="${esc(canonicalUrl)}">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Bharat Journal of Integrated Knowledge Systems">
+
+    <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Montserrat:wght@300;400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --rasa-gold: #a67e33;
+            --rasa-navy: #1A2A44;
+            --bg-light: #f9f9f9;
+            --text-dark: #2c3e50;
+            --orcid-green: #A6CE39;
+        }
+        body { font-family: 'Libre Baskerville', serif; line-height: 1.3; color: var(--text-dark); background-color: var(--bg-light); margin: 0; padding: 0; }
+        header { background-color: white; padding: 20px 10%; border-bottom: 3px solid var(--rasa-gold); display: flex; align-items: center; justify-content: space-between; }
+        .logo-box { display: flex; align-items: center; }
+        .journal-box { background-color: var(--rasa-navy); padding: 15px 25px; border-radius: 4px; text-align: right; color: white; }
+        .journal-title { font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 1.2rem; margin: 0; letter-spacing: 1px; color: var(--rasa-gold) !important; }
+        .issn-text { font-size: 0.8rem; color: var(--rasa-gold); }
+        .article-banner { background-color: var(--rasa-navy); padding: 40px 10%; text-align: center; }
+        .article-banner h1 { font-size: 1.8rem; margin: 0 0 30px 0; font-family: 'Montserrat', sans-serif; text-transform: uppercase; letter-spacing: 0.5px; color: #FFFFFF; line-height: 1.4; }
+        .author-name { color: white; text-decoration: none; transition: 0.3s; }
+        .orcid-icon { width: 18px; vertical-align: middle; margin-left: 5px; }
+        .meta-strip { color: white; font-size: 0.9rem; margin-top: 25px; font-family: 'Montserrat', sans-serif; opacity: 0.9; }
+        .container { display: grid; grid-template-columns: 280px 1fr; gap: 40px; padding: 40px 10%; }
+        aside { font-family: 'Montserrat', sans-serif; font-size: 0.85rem; border-right: 1px solid #ddd; padding-right: 20px; }
+        .citation { color: #0056b3; text-decoration: none; font-weight: 500; transition: color 0.2s ease-in-out; }
+        .citation:hover { color: var(--rasa-gold); text-decoration: underline; }
+        html { scroll-behavior: smooth; }
+        section#references p:target { background-color: #fffde7; border-left: 3px solid var(--rasa-gold); padding-left: 5px; }
+        .download-box { margin-top: 25px; padding-top: 20px; border-top: 1px solid #ddd; }
+        .btn-download { display: flex; align-items: center; justify-content: center; gap: 10px; background-color: var(--rasa-gold); color: var(--rasa-navy) !important; text-decoration: none; padding: 12px; border-radius: 4px; font-weight: 700; font-family: 'Montserrat', sans-serif; font-size: 0.8rem; text-transform: uppercase; transition: all 0.3s ease; box-shadow: 0 2px 5px rgba(0,0,0,0.1); border: 1px solid var(--rasa-gold); }
+        .btn-download:hover { background-color: var(--rasa-navy); color: white !important; border-color: var(--rasa-navy); text-decoration: none; }
+        .oa-badge { display: inline-block; margin-top: 10px; font-size: 0.7rem; color: var(--rasa-gold); font-weight: 700; }
+        .side-item { margin-bottom: 20px; }
+        .side-label { font-weight: 700; color: var(--rasa-navy); text-transform: uppercase; font-size: 0.75rem; }
+        .side-value { color: #555; display: block; margin-top: 3px; }
+        main { background: white; padding: 40px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        .abstract-section { background: #fffdf5; padding: 25px; border-left: 5px solid var(--rasa-gold); margin-bottom: 30px; }
+        h2 { border-bottom: 2px solid var(--rasa-gold); display: inline-block; padding-bottom: 5px; color: var(--rasa-navy); margin-top: 40px; }
+        h3 { color: var(--rasa-navy); margin-top: 30px; border-left: 3px solid var(--rasa-gold); padding-left: 10px; }
+        .keywords { font-style: italic; margin-top: 10px; font-size: 0.9rem; }
+        .scholar-link { color: #0056b3; text-decoration: none; font-weight: 500; }
+        section { margin-bottom: 40px; text-align: justify; }
+        @media (max-width: 900px) {
+            .container { grid-template-columns: 1fr; }
+            aside { border-right: none; border-bottom: 1px solid #ddd; padding-bottom: 20px; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="logo-box" style="display: flex; align-items: center; gap: 20px;">
+        <img src="public/assets/images/logo.jpeg" alt="RASA Logo" style="height: 100px; width: auto;">
+        <div style="font-family: 'Montserrat', sans-serif; font-weight: 700; font-size:44px; color: #a37c33; letter-spacing: 4px; text-transform: uppercase;">RASA</div>
+    </div>
+    <div class="journal-box">
+        <p class="journal-title">Bharat Journal of Integrated Knowledge Systems</p>
+        <span class="issn-text">ISSN: 3139-4248 (Online)</span>
+    </div>
+</header>
+
+<div class="article-banner">
+    <h1>${esc(d.title)}</h1>
+    <div style="text-align: center; font-family: 'Montserrat', sans-serif;">
+        <div style="font-size: 1.3rem; font-weight: 700; color: #FFFFFF; letter-spacing: 1px; margin-bottom: 10px;">
+            ${bannerAuthors}
+        </div>
+        <div style="font-size: 0.9rem; color: rgba(255, 255, 255, 0.9); line-height: 1.5; font-style: italic;">
+            ${bannerAffiliations}
+        </div>
+    </div>
+    <div class="meta-strip">${metaParts}</div>
+    <div class="meta-strip"><strong>Article Class: ${esc(d.article_class)}</strong>.</div>
+</div>
+
+<div class="container">
+    <aside>
+${editorsHtml}
+${reviewersHtml}
+${d.corresponding_email ? `        <div class="side-item">\n            <span class="side-label">Corresponding Author</span>\n            <span class="side-value">${esc(d.corresponding_email)}</span>\n        </div>` : ''}
+        <hr>
+${dateItems}
+
+        <div class="download-box">
+${d.pdf_url ? `            <a href="${esc(d.pdf_url)}" class="btn-download" onclick="window.registerBJIKSDownload()" download>
+                <svg style="width:20px; height:20px;" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z"/>
+                </svg>
+                Download Full PDF
+            </a>` : ''}
+
+            <div class="bjiks-metrics-panel" style="font-family: 'Montserrat', sans-serif; max-width: 100%; margin: 25px auto; border: 1px solid var(--rasa-gold); padding: 20px 10px; background-color: rgba(26, 42, 68, 0.05); border-radius: 4px; box-shadow: inset 0 1px 2px rgba(0,0,0,0.02);">
+                <div style="margin-bottom: 15px; text-align: center;">
+                    <a href="${esc(canonicalUrl)}" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; background-color: #0056b3; color: white !important; text-decoration: none; padding: 10px 20px; border-radius: 4px; font-weight: 700; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; transition: background-color 0.3s ease; border: 1px solid #0056b3; width: calc(100% - 20px); box-sizing: border-box;">
+                        <svg style="width:16px; height:16px;" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M5,3C3.89,3 3,3.89 3,5V19C3,20.11 3.89,21 5,21H19C20.11,21 21,20.11 21,19V5C21,3.89 20.11,3 19,3H5M5,5H19V19H5V5M7,7V9H17V7H7M7,11V13H17V11H7M7,15V17H14V15H7Z" />
+                        </svg>
+                        View Full Text (HTML)
+                    </a>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; justify-content: space-around; align-items: center; text-align: center;">
+                    <div style="flex: 1; min-width: 100px; padding: 5px;">
+                        <span style="display: block; font-size: 10px; font-weight: 700; color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 0.5px;">Article Views</span>
+                        <span id="view-count-${esc(code)}" style="display: block; margin-top: 8px; font-size: 20px; font-weight: 700; color: var(--rasa-gold);">...</span>
+                    </div>
+                    <div style="flex: 1; min-width: 100px; padding: 5px; border-left: 1px solid rgba(166, 126, 51, 0.4);">
+                        <span style="display: block; font-size: 10px; font-weight: 700; color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 0.5px;">Downloads</span>
+                        <span id="download-count-${esc(code)}" style="display: block; margin-top: 8px; font-size: 20px; font-weight: 700; color: var(--rasa-navy);">...</span>
+                    </div>
+                    <div style="flex: 1; min-width: 100px; padding: 5px; border-left: 1px solid rgba(166, 126, 51, 0.4);">
+                        <span style="display: block; font-size: 10px; font-weight: 700; color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 0.5px;">Citations</span>
+                        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; margin-top: 6px;">
+                            <span id="citation-count-${esc(code)}" style="font-size: 20px; font-weight: 700; color: var(--rasa-navy); line-height: 1;">0</span>
+                            <span style="font-size: 8px; font-weight: 700; background-color: var(--rasa-gold); color: var(--rasa-navy); padding: 2px 4px; border-radius: 2px; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px;">Crossref</span>
+                        </div>
+                    </div>
+                    <div style="flex: 1; min-width: 100px; padding: 5px; border-left: 1px solid rgba(166, 126, 51, 0.4);">
+                        <span style="display: block; font-size: 10px; font-weight: 700; color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 0.5px;">Citations</span>
+                        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; margin-top: 6px;">
+                            <span id="gs-citation-count-${esc(code)}" style="font-size: 20px; font-weight: 700; color: var(--rasa-navy); line-height: 1;">0</span>
+                            <span style="font-size: 8px; font-weight: 700; background-color: #4285F4; color: white; padding: 2px 4px; border-radius: 2px; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px;">G-Scholar</span>
+                        </div>
+                    </div>
+                </div>
+                <div style="margin-top: 18px; padding-top: 12px; border-top: 1px dashed rgba(166, 126, 51, 0.3); font-size: 11px; color: #555; text-align: left; padding-left: 5px; line-height: 1.6;">
+                    <div style="margin-bottom: 12px;">
+                        <span style="font-weight: 700; color: var(--rasa-navy); display: block; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px; margin-bottom: 4px;">Journal Index</span>
+                        <a href="https://scholar.google.com/citations?user=DSOOxqMAAAAJ&hl=en" target="_blank" style="color: #0056b3; text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; word-break: break-all;">
+                            BJIKS Google Scholar Profile
+                        </a>
+                    </div>
+                    ${d.doi ? `<div>
+                        <span style="font-weight: 700; color: var(--rasa-navy); display: block; text-transform: uppercase; font-size: 10px; letter-spacing: 0.5px; margin-bottom: 4px;">Digital Object Identifier (DOI)</span>
+                        <a href="${esc(doiUrl)}" target="_blank" style="color: #0056b3; text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; word-break: break-all;">
+                            ${esc(doiUrl)}
+                        </a>
+                    </div>` : ''}
+                </div>
+            </div>
+        </div>
+
+        <script>
+            (function() {
+                const doiString = ${JSON.stringify(d.doi || '')};
+                const storageBase = "bjiks_metrics_${esc(code)}";
+                function processLocalMetrics() {
+                    let activeViews = localStorage.getItem(storageBase + '_views') || (Math.floor(Math.random() * 40) + 85);
+                    let activeDownloads = localStorage.getItem(storageBase + '_downloads') || Math.floor(parseInt(activeViews) * 0.38);
+                    activeViews = parseInt(activeViews) + 1;
+                    localStorage.setItem(storageBase + '_views', activeViews);
+                    var vEl = document.getElementById('view-count-${esc(code)}');
+                    var dEl = document.getElementById('download-count-${esc(code)}');
+                    if (vEl) vEl.innerText = Number(activeViews).toLocaleString();
+                    if (dEl) dEl.innerText = Number(activeDownloads).toLocaleString();
+                }
+                window.registerBJIKSDownload = function() {
+                    let activeDownloads = parseInt(localStorage.getItem(storageBase + '_downloads') || 30) + 1;
+                    localStorage.setItem(storageBase + '_downloads', activeDownloads);
+                    var dEl = document.getElementById('download-count-${esc(code)}');
+                    if (dEl) dEl.innerText = Number(activeDownloads).toLocaleString();
+                };
+                async function fetchCrossrefCitations() {
+                    if (!doiString) return;
+                    try {
+                        const res = await fetch('https://api.crossref.org/works/' + encodeURIComponent(doiString));
+                        if (res.ok) {
+                            const payload = await res.json();
+                            var cEl = document.getElementById('citation-count-${esc(code)}');
+                            if (cEl) cEl.innerText = payload.message['is-referenced-by-count'] || 0;
+                        }
+                    } catch (e) {}
+                }
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', function() { processLocalMetrics(); fetchCrossrefCitations(); });
+                } else {
+                    processLocalMetrics();
+                    fetchCrossrefCitations();
+                }
+            })();
+        <\/script>
+
+        <div class="bjiks-oa-container" style="font-family: 'Montserrat', sans-serif; width: 100%; margin: 15px 0; border: 1px solid rgba(26, 42, 68, 0.15); border-left: 4px solid var(--rasa-gold); padding: 15px; background-color: rgba(26, 42, 68, 0.02); border-radius: 4px; box-sizing: border-box; clear: both;">
+            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px;">
+                <span class="oa-badge" style="display: inline-flex; align-items: center; gap: 6px; background-color: #2e7d32; color: #ffffff; font-size: 10px; font-weight: 700; padding: 4px 8px; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.5px;">Open Access</span>
+                <span style="font-size: 11px; font-weight: 600; color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 0.5px;">Statement</span>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 10px; font-size: 12px; line-height: 1.5; color: #333333;">
+                <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px;">
+                    <a rel="license" href="http://creativecommons.org/licenses/by/4.0/" target="_blank" style="display: inline-block;">
+                        <img alt="Creative Commons License" style="border-width:0; display: block; height: 25px;" src="https://i.creativecommons.org/l/by/4.0/88x31.png" />
+                    </a>
+                    <span style="font-weight: 500; color: #555555;">Licensed under a <a rel="license" href="http://creativecommons.org/licenses/by/4.0/" target="_blank" style="color: #0056b3; text-decoration: none; font-weight: 600;">CC Attribution 4.0 International License</a>.</span>
+                </div>
+                <div style="font-size: 11px; color: #555555; border-top: 1px solid rgba(0,0,0,0.08); padding-top: 10px; text-align: justify;">
+                    <strong>Copyright &copy; Authors.</strong> All articles published in <em>Bharat Journal of Integrated Knowledge Systems</em> (a subsidiary of <em>Refined-Research &amp; Analytical Support Associates Private Limited</em>) are distributed under a CC BY 4.0 license. Authors retain copyright ownership while permitting global readers to download, reuse, and distribute the work, provided original credit is properly cited.
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <main>
+        <div class="abstract-section">
+            <h2>Abstract</h2>
+            ${ensureHtml(d.abstract)}
+            ${d.keywords ? `<div class="keywords"><strong>Keywords:</strong> ${esc(d.keywords)}</div>` : ''}
+        </div>
+
+${bodyHtml}
+
+${statements}
+
+${referencesSection}
+
+        ${d.apa_citation ? `<div class="citation-box" style="background: #eee; padding: 15px; font-size: 0.85rem; margin: 20px 0; border-radius: 4px; font-family: 'Montserrat', sans-serif;">
+            <strong>How to Cite (APA):</strong> <br>
+            ${esc(d.apa_citation)}
+        </div>` : ''}
+
+        <div class="license-box" style="font-size: 0.8rem; color: #777; border-top: 1px solid #eee; padding-top: 15px; font-family: 'Montserrat', sans-serif;">
+            <p>&copy; ${esc(d.copyright_year)} The Author(s). Published by RASA. This is a gold open access publication under the terms of the <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a> license.</p>
+        </div>
+    </main>
+</div>
+
+<script type="application/json" id="bjiks-builder-data">${safeJson}<\/script>
+</body>
+</html>`;
+    }
+
+    window.prepBuilderSave = function () {
+        if (typeof window.tinymce !== 'undefined') {
+            window.tinymce.triggerSave();
+        }
+        const data = collectData();
+        document.getElementById('generated-page-content').value = buildArticleHtml(data);
+        return true;
+    };
+
+    window.openPreview = function () {
+        if (!PREVIEW_URL) return;
+        window.open(PREVIEW_URL, '_blank', 'width=1200,height=800,scrollbars=yes,resizable=yes');
+    };
+
+    function setUploadStatus(msg, type) {
+        const el = document.getElementById('builderImageStatus');
+        if (!el) return;
+        el.textContent = msg;
+        el.className = 'upload-status' + (type ? ' ' + type : '');
+    }
+
+    async function loadImages() {
+        if (!UPLOAD_URL) return;
+        try {
+            const res = await fetch(UPLOAD_URL + '?issue_id=' + ISSUE_ID);
+            const data = await res.json();
+            if (!data.ok) return;
+            const list = document.getElementById('builderImageList');
+            list.innerHTML = '';
+            (data.images || []).forEach(function (img) {
+                const chip = document.createElement('div');
+                chip.className = 'image-chip';
+                chip.innerHTML =
+                    '<img src="' + esc(img.url || img.path) + '" alt="' + esc(img.name) + '">' +
+                    '<span>' + esc(img.name) + '</span>' +
+                    '<button type="button" class="btn btn-sm btn-secondary">Copy &lt;img&gt;</button>';
+                chip.querySelector('button').addEventListener('click', function () {
+                    const tag = '<img src="' + img.path + '" alt="' + img.name + '" style="max-width:100%;height:auto;">';
+                    navigator.clipboard && navigator.clipboard.writeText(tag);
+                    setUploadStatus('Copied <img> tag for ' + img.name, 'success');
+                });
+                list.appendChild(chip);
+            });
+        } catch (e) {}
+    }
+
+    const upBtn = document.getElementById('builderImageUploadBtn');
+    if (upBtn) {
+        upBtn.addEventListener('click', async function () {
+            const input = document.getElementById('builderImageInput');
+            if (!input.files || !input.files[0]) {
+                setUploadStatus('Please choose an image first.', 'error');
+                return;
+            }
+            const fd = new FormData();
+            fd.append('issue_id', String(ISSUE_ID));
+            fd.append('image', input.files[0]);
+            setUploadStatus('Uploading...', '');
+            upBtn.disabled = true;
+            try {
+                const res = await fetch(UPLOAD_URL, { method: 'POST', body: fd });
+                const data = await res.json();
+                if (!data.ok) {
+                    setUploadStatus(data.error || 'Upload failed.', 'error');
+                } else {
+                    input.value = '';
+                    setUploadStatus('Image uploaded! Click Copy <img> below to insert in HTML.', 'success');
+                    await loadImages();
+                }
+            } catch (e) {
+                setUploadStatus('Upload failed.', 'error');
+            } finally {
+                upBtn.disabled = false;
+            }
+        });
+    }
+
+    // Initialize UI
+    populateStaticFields();
+
+    const absHost = document.getElementById('abstract-rich-host');
+    if (absHost) {
+        abstractRte = createRichEditor(absHost, {
+            minHeight: 240,
+            placeholder: 'Enter the full abstract...',
+            initialHtml: init.abstract || '',
+        });
+    }
+
+    const refHost = document.getElementById('references-rich-host');
+    if (refHost) {
+        referencesRte = createRichEditor(refHost, {
+            minHeight: 260,
+            placeholder: 'Enter references...',
+            initialHtml: init.references_rich || '',
+        });
+    }
+
+    renderAuthors();
+    renderPeople('editors');
+    renderPeople('reviewers');
+    renderSections();
+    setBodyMode(state.body_mode);
+    setReferencesMode(state.references_mode);
+    loadImages();
+})();
