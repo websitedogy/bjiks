@@ -1,0 +1,2 @@
+# Deny direct web access to R2 module internals
+Require all denied

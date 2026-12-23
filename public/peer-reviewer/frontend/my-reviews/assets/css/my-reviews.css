@@ -1,0 +1,77 @@
+.reviews-summary {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 18px;
+            margin-bottom: 28px;
+        }
+        .reviews-summary .stat-card { margin: 0; }
+        .review-detail-panel {
+            background: var(--white);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: var(--shadow);
+        }
+        .review-detail-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+        .review-detail-head h3 {
+            font-family: var(--serif);
+            font-size: 24px;
+            color: var(--navy);
+            margin-bottom: 8px;
+        }
+        .review-meta-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .review-meta-item {
+            background: var(--cream);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 12px 14px;
+        }
+        .review-meta-item span {
+            display: block;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            color: var(--text-light);
+            margin-bottom: 4px;
+            font-weight: 600;
+        }
+        .review-meta-item strong {
+            font-size: 14px;
+            color: var(--navy);
+            line-height: 1.4;
+        }
+        .btn-back-list {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            color: var(--navy);
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        .btn-back-list:hover { color: var(--gold-d); }
+        .view-review-link {
+            color: var(--navy);
+            font-weight: 600;
+            font-size: 13px;
+            text-decoration: none;
+        }
+        .view-review-link:hover { color: var(--gold-d); text-decoration: underline; }
+        @media (max-width: 768px) {
+            .reviews-summary { grid-template-columns: 1fr; }
+        }

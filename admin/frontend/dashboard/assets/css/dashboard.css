@@ -1,0 +1,106 @@
+/* BJIKS Color Scheme */
+        :root {
+            --navy: #002147;
+            --navy-dark: #001630;
+            --gold: #D4AF37;
+            --gold-light: #F0D078;
+            --off-white: #F8F6F0;
+            --border: #E4DFC8;
+            --text-dark: #1A1A1A;
+            --text-mid: #555;
+            --white: #fff;
+            --serif: 'Playfair Display', Georgia, serif;
+            --sans: 'DM Sans', system-ui, sans-serif;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: var(--sans);
+            background: var(--off-white);
+            min-height: 100vh;
+        }
+
+        .main-wrapper {
+            margin-left: var(--admin-sidebar-width, 260px);
+            min-height: calc(100vh - var(--admin-navbar-height, 64px));
+            transition: margin-left 0.3s ease;
+        }
+
+        @media (max-width: 768px) {
+            .main-wrapper { margin-left: 0; }
+        }
+
+        .main-content {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 24px 24px 32px;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 24px;
+            margin-top: 8px;
+            margin-bottom: 32px;
+        }
+
+        .stat-card {
+            background: var(--white);
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 4px 20px rgba(0, 33, 71, 0.08);
+            border: 1px solid var(--border);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            cursor: pointer;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(0, 33, 71, 0.12);
+        }
+
+        .stat-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 16px;
+        }
+
+        .stat-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .stat-icon.authors, .stat-icon.issues {
+            background: rgba(212, 175, 55, 0.1);
+            color: var(--gold);
+        }
+
+        .stat-icon.reviewers {
+            background: rgba(0, 33, 71, 0.1);
+            color: var(--navy);
+        }
+
+        .stat-icon .material-icons { font-size: 24px; }
+
+        .stat-value {
+            font-size: 32px;
+            font-weight: 700;
+            color: var(--text-dark);
+            margin-bottom: 4px;
+        }
+
+        .stat-label {
+            font-size: 14px;
+            color: var(--text-dark);
+            font-weight: 500;
+        }
+
+        @media (max-width: 768px) {
+            .main-content { padding: 20px 16px; }
+        }

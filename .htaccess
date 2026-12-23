@@ -1,0 +1,35 @@
+# BJIKS Apache config
+#
+# LIVE (public_html — site at domain root):
+#   Keep RewriteBase /
+#
+# LOCAL XAMPP (http://localhost:8080/bjiks/):
+#   Comment RewriteBase / and use:
+#   RewriteBase /bjiks/
+#
+# PHP already auto-detects the web base path from SCRIPT_NAME
+# (/bjiks locally, empty string on domain root). Do not hardcode /bjiks in PHP.
+
+Options -Indexes
+RewriteEngine On
+RewriteBase /
+
+# Block secrets and VCS
+<FilesMatch "(?i)^\.(env|git|htaccess|htpasswd)">
+    Require all denied
+</FilesMatch>
+<FilesMatch "(?i)\.(env|sql|log|bak|ini)$">
+    Require all denied
+</FilesMatch>
+
+# Prefer HTTPS when available (uncomment on live with SSL)
+# RewriteCond %{HTTPS} !=on
+# RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# Skip real files and directories
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# Directory indexes → index.php when present
+DirectoryIndex index.php index.html
