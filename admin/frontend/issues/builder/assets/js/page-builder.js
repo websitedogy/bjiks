@@ -119,6 +119,7 @@
                 relative_urls: false,
                 remove_script_host: false,
                 convert_urls: false,
+                extended_valid_elements: 'svg[*],defs[*],marker[*],path[*],rect[*],line[*],circle[*],polygon[*],g[*],text[*],tspan[*],figure[*],figcaption[*]',
                 plugins: [
                     'advlist', 'autolink', 'lists', 'link', 'image', 'charmap', 'preview',
                     'anchor', 'searchreplace', 'visualblocks', 'code', 'fullscreen',
@@ -127,7 +128,7 @@
                 toolbar:
                     'undo redo | blocks fontsize | bold italic underline strikethrough | ' +
                     'forecolor backcolor | alignleft aligncenter alignright alignjustify | ' +
-                    'bullist numlist outdent indent | link citation image table blockquote charmap | ' +
+                    'bullist numlist outdent indent | link citation image table flowchart bargraph blockquote charmap | ' +
                     'removeformat code fullscreen',
                 content_style:
                     "body { font-family: 'Libre Baskerville', Georgia, serif; font-size: 14px; line-height: 1.6; color: #2c3e50; } " +
@@ -172,6 +173,142 @@
                             const refId = prompt('Reference Anchor ID (e.g. Deshpande2011):', refText.replace(/[^a-zA-Z0-9]/g, ''));
                             if (!refId || !refId.trim()) return;
                             editor.insertContent('<a href="#' + esc(refId.trim()) + '" class="citation">' + esc(refText.trim()) + '</a>');
+                        }
+                    });
+                    editor.ui.registry.addButton('flowchart', {
+                        text: 'Flowchart',
+                        tooltip: 'Insert No-Code SVG Flowchart',
+                        onAction: function () {
+                            editor.windowManager.open({
+                                title: 'Insert Flowchart',
+                                body: {
+                                    type: 'panel',
+                                    items: [
+                                        {
+                                            type: 'input',
+                                            name: 'caption',
+                                            label: 'Figure Caption',
+                                            placeholder: 'Figure 1: Research & Community Resilience Flowchart',
+                                        },
+                                        {
+                                            type: 'textarea',
+                                            name: 'steps',
+                                            label: 'Steps (one per line: Title | Subtitle)',
+                                            placeholder: 'Field Survey | (N = 320)\nQuantitative & | Qualitative Coding\nResilience Index | Modeling\nPolicy | Recommendations',
+                                        },
+                                    ],
+                                },
+                                initialData: {
+                                    caption: 'Figure 1: Process Flowchart',
+                                    steps: 'Field Survey | (N = 320)\nQuantitative & | Qualitative Coding\nResilience Index | Modeling\nPolicy | Recommendations',
+                                },
+                                buttons: [
+                                    { type: 'cancel', text: 'Cancel' },
+                                    { type: 'submit', text: 'Insert Flowchart', primary: true },
+                                ],
+                                onSubmit: function (api) {
+                                    const d = api.getData();
+                                    const lines = String(d.steps || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+                                    if (!lines.length) { api.close(); return; }
+                                    const boxW = 155, boxH = 66, gap = 26, padX = 12, padY = 14;
+                                    const totalW = padX * 2 + lines.length * boxW + (lines.length - 1) * gap;
+                                    const totalH = padY * 2 + boxH;
+                                    let svgInner = '<defs><marker id="bjiksArrow" markerWidth="8" markerHeight="8" refX="7" refY="3.5" orient="auto"><path d="M0,0 L8,3.5 L0,7 Z" fill="#1A2A44"/></marker></defs>';
+                                    lines.forEach(function (line, i) {
+                                        const parts = line.split('|');
+                                        const t1 = esc((parts[0] || '').trim());
+                                        const t2 = esc((parts[1] || '').trim());
+                                        const x = padX + i * (boxW + gap);
+                                        const cx = x + boxW / 2;
+                                        svgInner += '<rect x="' + x + '" y="' + padY + '" width="' + boxW + '" height="' + boxH + '" rx="6" fill="#1A2A44" stroke="#a67e33" stroke-width="2"/>';
+                                        if (t2) {
+                                            svgInner += '<text x="' + cx + '" y="' + (padY + 27) + '" text-anchor="middle" fill="#ffffff" font-family="Montserrat, sans-serif" font-size="11.5" font-weight="700">' + t1 + '</text>';
+                                            svgInner += '<text x="' + cx + '" y="' + (padY + 46) + '" text-anchor="middle" fill="#f0d078" font-family="Montserrat, sans-serif" font-size="10.5">' + t2 + '</text>';
+                                        } else {
+                                            svgInner += '<text x="' + cx + '" y="' + (padY + 37) + '" text-anchor="middle" fill="#ffffff" font-family="Montserrat, sans-serif" font-size="11.5" font-weight="700">' + t1 + '</text>';
+                                        }
+                                        if (i < lines.length - 1) {
+                                            const ax1 = x + boxW + 2;
+                                            const ax2 = x + boxW + gap - 4;
+                                            const ay = padY + boxH / 2;
+                                            svgInner += '<line x1="' + ax1 + '" y1="' + ay + '" x2="' + ax2 + '" y2="' + ay + '" stroke="#1A2A44" stroke-width="2" marker-end="url(#bjiksArrow)"/>';
+                                        }
+                                    });
+                                    const capHtml = d.caption && d.caption.trim() ? '<figcaption>' + esc(d.caption.trim()) + '</figcaption>' : '';
+                                    editor.insertContent('<figure><svg viewBox="0 0 ' + totalW + ' ' + totalH + '" style="max-width:100%;height:auto;" xmlns="http://www.w3.org/2000/svg">' + svgInner + '</svg>' + capHtml + '</figure><p></p>');
+                                    api.close();
+                                }
+                            });
+                        }
+                    });
+                    editor.ui.registry.addButton('bargraph', {
+                        text: 'Graph',
+                        tooltip: 'Insert No-Code SVG Bar Graph',
+                        onAction: function () {
+                            editor.windowManager.open({
+                                title: 'Insert Bar Graph',
+                                body: {
+                                    type: 'panel',
+                                    items: [
+                                        {
+                                            type: 'input',
+                                            name: 'caption',
+                                            label: 'Figure Caption',
+                                            placeholder: 'Figure 2: Sectoral Participation & Adaptive Capacity Index (%)',
+                                        },
+                                        {
+                                            type: 'input',
+                                            name: 'unit',
+                                            label: 'Value Suffix (e.g. %)',
+                                            placeholder: '%',
+                                        },
+                                        {
+                                            type: 'textarea',
+                                            name: 'bars',
+                                            label: 'Bars (one per line: Label | Numeric Value)',
+                                            placeholder: 'SHG Participation | 74\nDigital Literacy | 62\nCredit Access | 68\nSkill Training | 55',
+                                        },
+                                    ],
+                                },
+                                initialData: {
+                                    caption: 'Figure 2: Comparative Bar Graph',
+                                    unit: '%',
+                                    bars: 'SHG Participation | 74\nDigital Literacy | 62\nCredit Access | 68\nSkill Training | 55',
+                                },
+                                buttons: [
+                                    { type: 'cancel', text: 'Cancel' },
+                                    { type: 'submit', text: 'Insert Graph', primary: true },
+                                ],
+                                onSubmit: function (api) {
+                                    const d = api.getData();
+                                    const rows = String(d.bars || '').split(/\r?\n/).map(function (l) {
+                                        const parts = l.split('|');
+                                        const label = (parts[0] || '').trim();
+                                        const num = parseFloat((parts[1] || '0').trim());
+                                        return label && !isNaN(num) ? { label: label, value: num } : null;
+                                    }).filter(Boolean);
+                                    if (!rows.length) { api.close(); return; }
+                                    const maxVal = Math.max.apply(null, rows.map(function (r) { return r.value; }).concat([1]));
+                                    const barW = 68, gap = 34, padL = 44, padR = 24, padT = 26, padB = 46, chartH = 140;
+                                    const totalW = Math.max(360, padL + padR + rows.length * barW + (rows.length - 1) * gap);
+                                    const totalH = padT + chartH + padB;
+                                    const unit = esc((d.unit || '').trim());
+                                    let svgInner = '<line x1="' + padL + '" y1="' + (padT + chartH) + '" x2="' + (totalW - padR) + '" y2="' + (padT + chartH) + '" stroke="#1A2A44" stroke-width="1.5"/>';
+                                    svgInner += '<line x1="' + padL + '" y1="' + padT + '" x2="' + padL + '" y2="' + (padT + chartH) + '" stroke="#1A2A44" stroke-width="1.5"/>';
+                                    rows.forEach(function (r, i) {
+                                        const bh = Math.max(4, Math.round((r.value / maxVal) * (chartH - 12)));
+                                        const x = padL + 16 + i * (barW + gap);
+                                        const y = padT + chartH - bh;
+                                        const fill = i % 2 === 0 ? '#1A2A44' : '#a67e33';
+                                        svgInner += '<rect x="' + x + '" y="' + y + '" width="' + barW + '" height="' + bh + '" rx="3" fill="' + fill + '"/>';
+                                        svgInner += '<text x="' + (x + barW / 2) + '" y="' + (y - 6) + '" text-anchor="middle" fill="#1A2A44" font-family="Montserrat, sans-serif" font-size="11" font-weight="700">' + esc(r.value) + unit + '</text>';
+                                        svgInner += '<text x="' + (x + barW / 2) + '" y="' + (padT + chartH + 18) + '" text-anchor="middle" fill="#2c3e50" font-family="Montserrat, sans-serif" font-size="10.5">' + esc(r.label) + '</text>';
+                                    });
+                                    const capHtml = d.caption && d.caption.trim() ? '<figcaption>' + esc(d.caption.trim()) + '</figcaption>' : '';
+                                    editor.insertContent('<figure><svg viewBox="0 0 ' + totalW + ' ' + totalH + '" style="max-width:100%;height:auto;" xmlns="http://www.w3.org/2000/svg">' + svgInner + '</svg>' + capHtml + '</figure><p></p>');
+                                    api.close();
+                                }
+                            });
                         }
                     });
                     editor.on('change input undo redo keyup', function () {
