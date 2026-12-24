@@ -127,12 +127,15 @@
                 toolbar:
                     'undo redo | blocks fontsize | bold italic underline strikethrough | ' +
                     'forecolor backcolor | alignleft aligncenter alignright alignjustify | ' +
-                    'bullist numlist outdent indent | link image table blockquote charmap | ' +
+                    'bullist numlist outdent indent | link citation image table blockquote charmap | ' +
                     'removeformat code fullscreen',
                 content_style:
                     "body { font-family: 'Libre Baskerville', Georgia, serif; font-size: 14px; line-height: 1.6; color: #2c3e50; } " +
                     "h2, h3, h4 { color: #1A2A44; } " +
-                    "a { color: #0056b3; }",
+                    "a, a.citation { color: #0056b3; text-decoration: none; font-weight: 500; } " +
+                    "table { width: 100%; border-collapse: collapse; margin: 16px 0; } " +
+                    "th, td { border: 1px solid #d5d0bc; padding: 8px 10px; text-align: left; } " +
+                    "th { background: #1A2A44; color: #fff; }",
                 placeholder: options.placeholder || 'Start typing...',
                 images_upload_handler: function (blobInfo) {
                     return new Promise(function (resolve, reject) {
@@ -160,6 +163,17 @@
                     });
                 },
                 setup: function (editor) {
+                    editor.ui.registry.addButton('citation', {
+                        text: 'Cite',
+                        tooltip: 'Insert Interlinked Citation (#RefId)',
+                        onAction: function () {
+                            const refText = prompt('Citation display text (e.g. Deshpande, 2011):', '');
+                            if (!refText || !refText.trim()) return;
+                            const refId = prompt('Reference Anchor ID (e.g. Deshpande2011):', refText.replace(/[^a-zA-Z0-9]/g, ''));
+                            if (!refId || !refId.trim()) return;
+                            editor.insertContent('<a href="#' + esc(refId.trim()) + '" class="citation">' + esc(refText.trim()) + '</a>');
+                        }
+                    });
                     editor.on('change input undo redo keyup', function () {
                         if (typeof options.onChange === 'function') {
                             options.onChange(editor.getContent());
@@ -581,12 +595,48 @@
                     '        </section>';
             }).join('\n\n');
 
+        function processReferencesRichHtml(rawHtml) {
+            const container = document.createElement('div');
+            container.innerHTML = ensureHtml(rawHtml);
+            container.querySelectorAll('p, li').forEach(function (el) {
+                const txt = (el.textContent || '').trim();
+                const bracketMatch = txt.match(/^\[([A-Za-z0-9_-]+)\]\s*(.+)$/);
+                const pipeMatch = !bracketMatch ? txt.match(/^([A-Za-z0-9_-]{2,40})\|(.+)$/) : null;
+                if (bracketMatch) {
+                    el.id = bracketMatch[1];
+                    el.innerHTML = el.innerHTML.replace(/^\s*\[[A-Za-z0-9_-]+\]\s*/, '');
+                } else if (pipeMatch) {
+                    el.id = pipeMatch[1];
+                    el.innerHTML = el.innerHTML.replace(/^\s*[A-Za-z0-9_-]{2,40}\|/, '');
+                }
+            });
+            // Auto-linkify bare URLs (https://...) that are not already inside <a>
+            const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
+            const textNodes = [];
+            let node;
+            while ((node = walker.nextNode())) {
+                if (node.parentElement && node.parentElement.tagName !== 'A' && /https?:\/\/[^\s<]+/i.test(node.nodeValue)) {
+                    textNodes.push(node);
+                }
+            }
+            textNodes.forEach(function (tn) {
+                const span = document.createElement('span');
+                span.innerHTML = esc(tn.nodeValue).replace(/(https?:\/\/[^\s<]+)/gi, function (m) {
+                    const cleanUrl = m.replace(/[.,;)\]]+$/, '');
+                    const trail = m.slice(cleanUrl.length);
+                    return '<a href="' + cleanUrl + '" target="_blank" rel="noopener" style="color:#0056b3;text-decoration:underline;">' + cleanUrl + '</a>' + trail;
+                });
+                tn.parentNode.replaceChild(span, tn);
+            });
+            return container.innerHTML;
+        }
+
         let referencesSection = '';
         if (d.references_mode === 'rich' && d.references_rich.trim() !== '') {
             referencesSection = '        <section id="references" style="margin: 40px 0; font-family: \'Libre Baskerville\', serif; border-top: 2px solid var(--rasa-navy); padding-top: 30px;">\n' +
                 '            <h2 style="color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px;">References</h2>\n' +
                 '            <div style="padding-left: 35px; text-indent: -35px; line-height: 2; text-align: justify; font-size: 0.95rem;">\n' +
-                '                ' + ensureHtml(d.references_rich) + '\n' +
+                '                ' + processReferencesRichHtml(d.references_rich) + '\n' +
                 '            </div>\n' +
                 '        </section>';
         } else if (d.references_mode === 'html' && d.references_html.trim() !== '') {
@@ -680,6 +730,16 @@
         aside { font-family: 'Montserrat', sans-serif; font-size: 0.85rem; border-right: 1px solid #ddd; padding-right: 20px; }
         .citation { color: #0056b3; text-decoration: none; font-weight: 500; transition: color 0.2s ease-in-out; }
         .citation:hover { color: var(--rasa-gold); text-decoration: underline; }
+        main a { color: #0056b3; text-decoration: none; font-weight: 500; }
+        main a:hover { color: var(--rasa-gold); text-decoration: underline; }
+        section#references a { color: #0056b3; text-decoration: underline; word-break: break-word; }
+        section#references a:hover { color: var(--rasa-gold); }
+        main table { width: 100%; border-collapse: collapse; margin: 22px 0; font-family: 'Montserrat', sans-serif; font-size: 0.88rem; }
+        main th, main td { border: 1px solid #ddd; padding: 10px 12px; text-align: left; }
+        main th { background-color: var(--rasa-navy); color: #ffffff; font-weight: 600; }
+        main tr:nth-child(even) td { background-color: #faf9f5; }
+        main figure { margin: 26px 0; padding: 18px; background: #fcfbf7; border: 1px solid #e6dec8; border-radius: 6px; text-align: center; }
+        main figcaption { margin-top: 10px; font-family: 'Montserrat', sans-serif; font-size: 0.82rem; color: #555; font-style: italic; }
         html { scroll-behavior: smooth; }
         section#references p:target { background-color: #fffde7; border-left: 3px solid var(--rasa-gold); padding-left: 5px; }
         .download-box { margin-top: 25px; padding-top: 20px; border-top: 1px solid #ddd; }
@@ -832,6 +892,22 @@ ${d.pdf_url ? `            <a href="${esc(d.pdf_url)}" class="btn-download" oncl
                     processLocalMetrics();
                     fetchCrossrefCitations();
                 }
+
+                // Ensure #citation links scroll smoothly on the current article page even when <base href> is injected
+                document.addEventListener('click', function (e) {
+                    var link = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
+                    if (!link) return;
+                    var hash = link.getAttribute('href');
+                    if (!hash || hash === '#') return;
+                    var target = document.getElementById(hash.slice(1));
+                    if (target) {
+                        e.preventDefault();
+                        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        if (window.history && window.history.replaceState) {
+                            window.history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+                        }
+                    }
+                });
             })();
         <\/script>
 

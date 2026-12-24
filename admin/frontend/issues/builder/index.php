@@ -80,9 +80,18 @@ $public_code = bjiks_article_public_id($conn, $issue);
 $vol = (string) ($issue['volume'] ?? '1');
 $iss = (string) ($issue['issue'] ?? '1');
 $doi_suffix = trim((string) ($issue['doi_suffix'] ?? ''));
-$default_doi = $doi_suffix !== ''
-    ? '10.67511/bjiks.' . ltrim($doi_suffix, '.')
-    : '10.67511/bjiks.v' . (int) $vol . 'i' . (int) $iss . '.' . $public_code;
+if ($doi_suffix !== '') {
+    $clean_suffix = ltrim($doi_suffix, '.');
+    if (stripos($clean_suffix, '10.67511/') === 0) {
+        $default_doi = $clean_suffix;
+    } elseif (stripos($clean_suffix, 'bjiks.') === 0) {
+        $default_doi = '10.67511/' . $clean_suffix;
+    } else {
+        $default_doi = '10.67511/bjiks.' . $clean_suffix;
+    }
+} else {
+    $default_doi = '10.67511/bjiks.v' . (int) $vol . 'i' . (int) $iss . '.' . $public_code;
+}
 
 $pdf_file = trim((string) ($issue['pdf_file'] ?? ''));
 $default_pdf_url = '';
