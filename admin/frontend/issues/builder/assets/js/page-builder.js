@@ -3,13 +3,18 @@
     const ISSUE_ID = Number(cfg.issueId || 0);
     const UPLOAD_URL = cfg.uploadUrl || '';
     const PREVIEW_URL = cfg.previewUrl || '';
+    const WEB_BASE_PATH = String(cfg.webBasePath || '').replace(/\/+$/, '');
     const init = cfg.initialData || {};
 
     let state = {
         authors: Array.isArray(init.authors) && init.authors.length ? init.authors : [{ name: '', citation_name: '', orcid_url: '', affiliation: '', sup: '' }],
         editors: Array.isArray(init.editors) && init.editors.length ? init.editors : [{ name: '', university: '', scholar_url: '' }],
         reviewers: Array.isArray(init.reviewers) && init.reviewers.length ? init.reviewers : [{ name: '', university: '', scholar_url: '' }],
-        sections: Array.isArray(init.sections) && init.sections.length ? init.sections : [{ heading: '1. Introduction', anchor: 'introduction', mode: 'rich', content: '' }],
+        sections: Array.isArray(init.sections) && init.sections.length
+            ? init.sections.map(function (section) {
+                return Object.assign({}, section, { mode: 'rich' });
+            })
+            : [{ heading: '1. Introduction', anchor: 'introduction', mode: 'rich', content: '' }],
         body_mode: init.body_mode === 'html' ? 'html' : 'sections',
         references_mode: (init.references_mode === 'lines' || init.references_mode === 'html') ? init.references_mode : 'rich',
     };
@@ -18,6 +23,21 @@
     let referencesRte = null;
     let sectionRtes = {};
     let rteCounter = 0;
+
+    function pageImageUrl(image) {
+        if (image && image.url) return String(image.url);
+        const path = String(image && image.path || '').replace(/^\/+/, '');
+        return path ? WEB_BASE_PATH + '/' + path : '';
+    }
+
+    function normalizePageImageUrls(html) {
+        return String(html || '').replace(
+            /(<img\b[^>]*?\bsrc\s*=\s*)(["'])((?:\.{1,2}\/)*)(uploads\/issues\/\d+\/[^"']+)\2/gi,
+            function (_match, attr, quote, _relativePrefix, imagePath) {
+                return attr + quote + pageImageUrl({ path: imagePath }) + quote;
+            }
+        );
+    }
 
     function esc(str) {
         return String(str == null ? '' : str)
@@ -98,7 +118,7 @@
         const options = opts || {};
         const minHeight = options.minHeight || 260;
         const editorId = 'bjiks-rte-' + (++rteCounter);
-        const initialHtml = ensureHtml(options.initialHtml || '');
+        const initialHtml = normalizePageImageUrls(ensureHtml(options.initialHtml || ''));
 
         hostEl.innerHTML = '';
         const ta = document.createElement('textarea');
@@ -119,7 +139,9 @@
                 relative_urls: false,
                 remove_script_host: false,
                 convert_urls: false,
-                extended_valid_elements: 'svg[*],defs[*],marker[*],path[*],rect[*],line[*],circle[*],polygon[*],g[*],text[*],tspan[*],figure[*],figcaption[*]',
+                extended_valid_elements: 'svg[*],defs[*],marker[*],path[*],rect[*],line[*],circle[*],ellipse[*],polyline[*],polygon[*],g[*],text[*],tspan[*],linearGradient[*],radialGradient[*],stop[*],clipPath[*],use[*],title[*],desc[*],figure[*],figcaption[*]',
+                paste_data_images: true,
+                paste_webkit_styles: 'all',
                 plugins: [
                     'advlist', 'autolink', 'lists', 'link', 'image', 'charmap', 'preview',
                     'anchor', 'searchreplace', 'visualblocks', 'code', 'fullscreen',
@@ -150,10 +172,10 @@
                         fetch(UPLOAD_URL, { method: 'POST', body: fd })
                             .then(function (res) { return res.json(); })
                             .then(function (data) {
-                                if (data && data.ok && data.image && data.image.path) {
-                                    resolve(data.image.path);
-                                } else if (data && data.ok && data.path) {
-                                    resolve(data.path);
+                                const image = data && data.image ? data.image : data;
+                                const imageUrl = data && data.ok ? pageImageUrl(image) : '';
+                                if (imageUrl) {
+                                    resolve(imageUrl);
                                 } else {
                                     reject((data && data.error) || 'Image upload failed');
                                 }
@@ -181,6 +203,7 @@
                         onAction: function () {
                             editor.windowManager.open({
                                 title: 'Insert Flowchart',
+                                size: 'large',
                                 body: {
                                     type: 'panel',
                                     items: [
@@ -203,8 +226,8 @@
                                     steps: 'Field Survey | (N = 320)\nQuantitative & | Qualitative Coding\nResilience Index | Modeling\nPolicy | Recommendations',
                                 },
                                 buttons: [
-                                    { type: 'cancel', text: 'Cancel' },
-                                    { type: 'submit', text: 'Insert Flowchart', primary: true },
+                                    { type: 'cancel', name: 'cancel', text: 'Cancel' },
+                                    { type: 'submit', name: 'insert', text: 'Insert Flowchart', primary: true },
                                 ],
                                 onSubmit: function (api) {
                                     const d = api.getData();
@@ -247,6 +270,7 @@
                         onAction: function () {
                             editor.windowManager.open({
                                 title: 'Insert Bar Graph',
+                                size: 'large',
                                 body: {
                                     type: 'panel',
                                     items: [
@@ -276,8 +300,8 @@
                                     bars: 'SHG Participation | 74\nDigital Literacy | 62\nCredit Access | 68\nSkill Training | 55',
                                 },
                                 buttons: [
-                                    { type: 'cancel', text: 'Cancel' },
-                                    { type: 'submit', text: 'Insert Graph', primary: true },
+                                    { type: 'cancel', name: 'cancel', text: 'Cancel' },
+                                    { type: 'submit', name: 'insert', text: 'Insert Graph', primary: true },
                                 ],
                                 onSubmit: function (api) {
                                     const d = api.getData();
@@ -386,12 +410,12 @@
                     '</div>' +
                 '</div>' +
                 '<div class="grid-4">' +
-                    '<div class="form-group"><label>Full Name</label><input type="text" class="form-control" value="' + esc(a.name) + '" oninput="updateAuthor(' + idx + ',\'name\',this.value)" placeholder="Nithyanandam Kummari"></div>' +
-                    '<div class="form-group"><label>Scholar Citation Name (Last, First)</label><input type="text" class="form-control" value="' + esc(a.citation_name) + '" oninput="updateAuthor(' + idx + ',\'citation_name\',this.value)" placeholder="Kummari, Nithyanandam"></div>' +
-                    '<div class="form-group"><label>ORCID URL (optional)</label><input type="text" class="form-control" value="' + esc(a.orcid_url) + '" oninput="updateAuthor(' + idx + ',\'orcid_url\',this.value)" placeholder="https://orcid.org/0000-..."></div>' +
-                    '<div class="form-group"><label>Superscript # (optional)</label><input type="text" class="form-control" value="' + esc(a.sup) + '" oninput="updateAuthor(' + idx + ',\'sup\',this.value)" placeholder="1"></div>' +
+                    '<div class="form-group"><label>Given Name</label><input type="text" class="form-control" value="' + esc(a.name) + '" oninput="updateAuthor(' + idx + ',\'name\',this.value)"></div>' +
+                    '<div class="form-group"><label>Family Name</label><input type="text" class="form-control" value="' + esc(a.citation_name) + '" oninput="updateAuthor(' + idx + ',\'citation_name\',this.value)"></div>' +
+                    '<div class="form-group"><label>ORCID URL (optional)</label><input type="text" class="form-control" value="' + esc(a.orcid_url) + '" oninput="updateAuthor(' + idx + ',\'orcid_url\',this.value)"></div>' +
+                    '<div class="form-group"><label>Superscript # (optional)</label><input type="text" class="form-control" value="' + esc(a.sup) + '" oninput="updateAuthor(' + idx + ',\'sup\',this.value)"></div>' +
                 '</div>' +
-                '<div class="form-group" style="margin-bottom:0;"><label>Affiliation / Department &amp; University</label><input type="text" class="form-control" value="' + esc(a.affiliation) + '" oninput="updateAuthor(' + idx + ',\'affiliation\',this.value)" placeholder="Department of Sociology, Osmania University, Hyderabad, Telangana. 500007"></div>';
+                '<div class="form-group" style="margin-bottom:0;"><label>Affiliation / Department &amp; University</label><input type="text" class="form-control" value="' + esc(a.affiliation) + '" oninput="updateAuthor(' + idx + ',\'affiliation\',this.value)"></div>';
             box.appendChild(item);
         });
     }
@@ -1129,11 +1153,11 @@ ${referencesSection}
                 const chip = document.createElement('div');
                 chip.className = 'image-chip';
                 chip.innerHTML =
-                    '<img src="' + esc(img.url || img.path) + '" alt="' + esc(img.name) + '">' +
+                    '<img src="' + esc(pageImageUrl(img)) + '" alt="' + esc(img.name) + '">' +
                     '<span>' + esc(img.name) + '</span>' +
                     '<button type="button" class="btn btn-sm btn-secondary">Copy &lt;img&gt;</button>';
                 chip.querySelector('button').addEventListener('click', function () {
-                    const tag = '<img src="' + img.path + '" alt="' + img.name + '" style="max-width:100%;height:auto;">';
+                    const tag = '<img src="' + pageImageUrl(img) + '" alt="' + img.name + '" style="max-width:100%;height:auto;">';
                     navigator.clipboard && navigator.clipboard.writeText(tag);
                     setUploadStatus('Copied <img> tag for ' + img.name, 'success');
                 });

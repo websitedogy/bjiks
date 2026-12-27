@@ -419,7 +419,7 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                     <div class="card-body">
                         <div id="body-mode-sections">
                             <p class="helper-note">
-                                Add sections manually (e.g. <code>1. Introduction</code>, <code>2. Methodology</code>, <code>Conclusion</code>) using the self-hosted <strong>Rich Editor</strong> (Bold, Italic, Headings, Lists, Links) or switch any section to <strong>HTML</strong> mode.
+                                Add sections manually (e.g. <code>1. Introduction</code>, <code>2. Methodology</code>, <code>Conclusion</code>) using the self-hosted <strong>Rich Editor</strong> (Bold, Italic, Headings, Lists, Links). Copy charts or flowcharts from another app and press <strong>Ctrl+V</strong> to retain pasted colors, or switch any section to <strong>HTML</strong> mode.
                             </p>
                             <div id="sections-list" class="repeater-list"></div>
                             <button type="button" class="btn btn-gold" onclick="addSectionRow()">
@@ -442,7 +442,7 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                             <div class="image-helper-head">
                                 <strong><i class="fas fa-image"></i> Article Images Helper</strong>
                                 <div class="upload-inline">
-                                    <input type="file" id="builderImageInput" accept="image/png,image/jpeg,image/webp,image/gif">
+                                    <input type="file" id="builderImageInput" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp">
                                     <button type="button" class="btn btn-sm btn-primary" id="builderImageUploadBtn">
                                         <i class="fas fa-upload"></i> Upload Image
                                     </button>
@@ -550,6 +550,7 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
             issueId: <?php echo (int) $issue_id; ?>,
             uploadUrl: <?php echo json_encode($upload_url); ?>,
             previewUrl: <?php echo json_encode($preview_url); ?>,
+            webBasePath: <?php echo json_encode(bjiks_web_base_path()); ?>,
             initialData: <?php echo json_encode($initial_data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>
         };
     </script>

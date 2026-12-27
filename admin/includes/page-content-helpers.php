@@ -28,7 +28,7 @@ function bjiks_list_page_images(int $articleId): array
     }
 
     $images = [];
-    $patterns = ['*.jpg', '*.jpeg', '*.png', '*.webp', '*.gif'];
+    $patterns = ['*.jpg', '*.jpeg', '*.png', '*.webp', '*.gif', '*.bmp'];
     $files = [];
     foreach ($patterns as $pattern) {
         foreach (glob($dir . '/' . $pattern, GLOB_NOSORT) ?: [] as $path) {
@@ -60,7 +60,7 @@ function bjiks_handle_page_image_upload(int $articleId): array
     }
 
     $file = $_FILES['image'];
-    $allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    $allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/x-ms-bmp'];
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
     $mime = $finfo ? finfo_file($finfo, $file['tmp_name']) : $file['type'];
     if ($finfo) {
@@ -68,7 +68,7 @@ function bjiks_handle_page_image_upload(int $articleId): array
     }
 
     if (!in_array($mime, $allowed, true)) {
-        return ['ok' => false, 'error' => 'Only JPG, PNG, WebP, or GIF images are allowed.'];
+        return ['ok' => false, 'error' => 'Only JPG, PNG, WebP, GIF, or BMP images are allowed.'];
     }
 
     if ($file['size'] > 5 * 1024 * 1024) {
@@ -79,6 +79,7 @@ function bjiks_handle_page_image_upload(int $articleId): array
         'image/webp' => 'webp',
         'image/png'  => 'png',
         'image/gif'  => 'gif',
+        'image/bmp', 'image/x-ms-bmp' => 'bmp',
         default      => 'jpg',
     };
 

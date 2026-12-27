@@ -1,6 +1,16 @@
 
-<?php require_once 'auth/database/db.php'; ?>
 <?php
+require_once __DIR__ . '/public/includes/url-helpers.php';
+$siteBasePath = bjiks_web_base_path();
+$requestPath = parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+if ($siteBasePath !== '' && $requestPath === $siteBasePath) {
+    $queryString = (string) ($_SERVER['QUERY_STRING'] ?? '');
+    header('Location: ' . $siteBasePath . '/' . ($queryString !== '' ? '?' . $queryString : ''), true, 302);
+    exit;
+}
+
+require_once __DIR__ . '/auth/database/db.php';
+
 ini_set('display_errors', '0');
 ini_set('display_startup_errors', '0');
 ini_set('log_errors', '1');
