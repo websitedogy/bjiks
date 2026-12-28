@@ -46,13 +46,71 @@ try {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $page_content = trim((string) ($_POST['page_content'] ?? ''));
+        $requested_status = trim((string) ($_POST['status'] ?? 'draft'));
+        if (!in_array($requested_status, ['draft', 'published', 'scheduled'], true)) {
+            throw new InvalidArgumentException('Choose a valid publication status.');
+        }
 
-        $stmt = $conn->prepare('UPDATE issues SET page_content = ? WHERE id = ?');
-        $stmt->bind_param('si', $page_content, $issue_id);
+        $existing_status = (string) ($issue['status'] ?? 'draft');
+        $existing_published_at = $issue['published_at'] ?? null;
+        $published_at = null;
+
+        if ($requested_status === 'scheduled') {
+            $scheduled_input = trim((string) ($_POST['scheduled_at_utc'] ?? ''));
+            $scheduled_at = DateTime::createFromFormat('!Y-m-d\TH:i:s', $scheduled_input, new DateTimeZone('UTC'));
+            $date_errors = DateTime::getLastErrors();
+            if (
+                !$scheduled_at
+                || ($date_errors !== false && ($date_errors['warning_count'] > 0 || $date_errors['error_count'] > 0))
+                || $scheduled_at->format('Y-m-d\TH:i:s') !== $scheduled_input
+            ) {
+                throw new InvalidArgumentException('Enter a valid scheduled publication date and time.');
+            }
+
+            $scheduled_utc = $scheduled_at->format('Y-m-d H:i:s');
+            $stmt = $conn->prepare("
+                SELECT DATE_FORMAT(CONVERT_TZ(?, '+00:00', @@session.time_zone), '%Y-%m-%d %H:%i:%s') AS scheduled_at,
+                       ? > UTC_TIMESTAMP() AS is_future
+            ");
+            $stmt->bind_param('ss', $scheduled_utc, $scheduled_utc);
+            $stmt->execute();
+            $schedule_check = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+            $published_at = (string) ($schedule_check['scheduled_at'] ?? '');
+            if ($published_at === '' || (int) ($schedule_check['is_future'] ?? 0) !== 1) {
+                throw new InvalidArgumentException('Scheduled publication time must be in the future.');
+            }
+            $status = 'published';
+        } elseif ($requested_status === 'published') {
+            $status = 'published';
+            $now_result = $conn->query("SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s') AS db_now");
+            $published_at = (string) ($now_result->fetch_assoc()['db_now'] ?? '');
+            if (
+                $existing_status === 'published'
+                && $existing_published_at !== null
+                && (string) $existing_published_at <= $published_at
+            ) {
+                $published_at = (string) $existing_published_at;
+            }
+        } else {
+            $status = 'draft';
+            $published_at = null;
+        }
+
+        $stmt = $conn->prepare('UPDATE issues SET page_content = ?, status = ?, published_at = ? WHERE id = ?');
+        $stmt->bind_param('sssi', $page_content, $status, $published_at, $issue_id);
         $stmt->execute();
         $stmt->close();
 
-        $_SESSION['success'] = 'Article page built and saved successfully!';
+        if ($status === 'published' && $requested_status !== 'scheduled') {
+            bjiks_sync_archived_issues($conn);
+        }
+
+        $_SESSION['success'] = $requested_status === 'scheduled'
+            ? 'Article page saved and scheduled successfully!'
+            : ($requested_status === 'published'
+                ? 'Article page saved and published successfully!'
+                : 'Article page saved as draft successfully!');
         header('Location: ./?issue_id=' . $issue_id);
         exit;
     } catch (Exception $e) {
@@ -151,7 +209,7 @@ $defaults = [
     'date_published' => date('F d, Y', $pub_ts),
     'pdf_url' => $default_pdf_url,
     'abstract' => (string) ($issue['excerpt'] ?? ''),
-    'keywords' => '',
+    'keywords' => (string) ($issue['meta_keywords'] ?? ''),
     'body_mode' => 'sections',
     'sections' => [
         [
@@ -191,7 +249,7 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
-    <link rel="stylesheet" href="./assets/css/page-builder.css">
+    <link rel="stylesheet" href="./assets/css/page-builder.css?v=20261228">
 </head>
 <body>
     <?php include __DIR__ . '/../../../includes/navbar.php'; ?>
@@ -243,7 +301,7 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
             <?php if ($has_custom_html): ?>
                 <div class="alert alert-warning">
                     <i class="fas fa-exclamation-triangle"></i>
-                    This article currently has custom HTML saved from the Code Editor. Saving from this Manual Builder will replace the HTML with the structured template below (nothing is overwritten until you click <strong>Save Page</strong>).
+                    This article currently has custom HTML saved from the Code Editor. Publishing or scheduling from this Manual Builder will replace the HTML with the structured template below.
                 </div>
             <?php endif; ?>
 
@@ -398,7 +456,10 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                         </div>
                         <div class="form-group">
                             <label for="f-keywords">Keywords</label>
-                            <input type="text" id="f-keywords" class="form-control" placeholder="Keyword 1; Keyword 2; Keyword 3">
+                            <input type="hidden" id="f-keywords">
+                            <div id="keyword-editor" class="keyword-editor" role="group" aria-label="Keywords">
+                                <input type="text" id="f-keyword-entry" class="keyword-entry" placeholder="e.g. distributed systems, consensus" autocomplete="off">
+                            </div>
                         </div>
                     </div>
                 </section>
@@ -419,7 +480,7 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                     <div class="card-body">
                         <div id="body-mode-sections">
                             <p class="helper-note">
-                                Add sections manually (e.g. <code>1. Introduction</code>, <code>2. Methodology</code>, <code>Conclusion</code>) using the self-hosted <strong>Rich Editor</strong> (Bold, Italic, Headings, Lists, Links). Copy charts or flowcharts from another app and press <strong>Ctrl+V</strong> to retain pasted colors, or switch any section to <strong>HTML</strong> mode.
+                                Add section titles and rich content. Section titles are optional for sub-sections and sub-sub-sections. Use <strong>Add Sub-section</strong> and <strong>Add Sub-sub-section</strong> to build a hierarchy inside any section.
                             </p>
                             <div id="sections-list" class="repeater-list"></div>
                             <button type="button" class="btn btn-gold" onclick="addSectionRow()">
@@ -535,12 +596,35 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                         <button type="button" class="btn btn-info" onclick="openPreview()">
                             <i class="fas fa-external-link-alt"></i> Live Preview
                         </button>
-                        <button type="submit" class="btn btn-success">
-                            <i class="fas fa-save"></i> Save Page
-                        </button>
+                        <select id="builderPublicationStatus" name="status" class="builder-publication-dropdown" aria-label="Publish action">
+                            <option value="published" <?php echo $issue['status'] !== 'published' || strtotime((string) $issue['published_at']) <= time() ? 'selected' : ''; ?>>Publish</option>
+                            <option value="scheduled" <?php echo $issue['status'] === 'published' && strtotime((string) $issue['published_at']) > time() ? 'selected' : ''; ?>>Schedule</option>
+                        </select>
+                        <input type="hidden" name="scheduled_at_utc" id="builderScheduledAtUtc">
                     </div>
                 </div>
             </form>
+
+            <div class="publication-modal-backdrop" id="schedulePublicationModal" aria-hidden="true">
+                <div class="publication-modal" role="dialog" aria-modal="true" aria-labelledby="scheduleModalTitle">
+                    <div class="publication-modal-header">
+                        <h3 id="scheduleModalTitle">Schedule Publication</h3>
+                        <button type="button" class="publication-modal-close" id="scheduleModalClose" aria-label="Close">&times;</button>
+                    </div>
+                    <div class="publication-modal-body">
+                        <label for="builderScheduledAt">Publish Date &amp; Time</label>
+                        <input type="datetime-local" id="builderScheduledAt" class="form-control"
+                               data-scheduled-value="<?php echo htmlspecialchars((string) ($issue['published_at'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                        <small>Uses your browser's local time.</small>
+                    </div>
+                    <div class="publication-modal-footer">
+                        <button type="button" class="btn btn-secondary" id="scheduleModalCancel">Cancel</button>
+                        <button type="button" class="btn btn-success" id="scheduleModalConfirm">
+                            <i class="fas fa-calendar-check"></i> Schedule
+                        </button>
+                    </div>
+                </div>
+            </div>
 
         </main>
     </div>
@@ -555,6 +639,6 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
         };
     </script>
     <script src="./assets/vendor/tinymce/tinymce.min.js"></script>
-    <script src="./assets/js/page-builder.js"></script>
+    <script src="./assets/js/page-builder.js?v=20261228"></script>
 </body>
 </html>

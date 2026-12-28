@@ -11,10 +11,8 @@
         editors: Array.isArray(init.editors) && init.editors.length ? init.editors : [{ name: '', university: '', scholar_url: '' }],
         reviewers: Array.isArray(init.reviewers) && init.reviewers.length ? init.reviewers : [{ name: '', university: '', scholar_url: '' }],
         sections: Array.isArray(init.sections) && init.sections.length
-            ? init.sections.map(function (section) {
-                return Object.assign({}, section, { mode: 'rich' });
-            })
-            : [{ heading: '1. Introduction', anchor: 'introduction', mode: 'rich', content: '' }],
+            ? init.sections.map(normalizeSectionNode)
+            : [normalizeSectionNode({ heading: '1. Introduction', anchor: 'introduction', mode: 'rich', content: '' })],
         body_mode: init.body_mode === 'html' ? 'html' : 'sections',
         references_mode: (init.references_mode === 'lines' || init.references_mode === 'html') ? init.references_mode : 'rich',
     };
@@ -47,6 +45,16 @@
             .replace(/"/g, '&quot;');
     }
 
+    function normalizeSectionNode(section) {
+        const node = Object.assign({}, section || {});
+        node.heading = String(node.heading || '');
+        node.anchor = String(node.anchor || '');
+        node.mode = node.mode === 'html' ? 'html' : 'rich';
+        node.content = String(node.content || '');
+        node.subsections = Array.isArray(node.subsections) ? node.subsections.map(normalizeSectionNode) : [];
+        return node;
+    }
+
     function stripTags(html) {
         const tmp = document.createElement('div');
         tmp.innerHTML = String(html || '');
@@ -68,6 +76,109 @@
     function setVal(id, v) {
         const el = document.getElementById(id);
         if (el) el.value = v == null ? '' : String(v);
+    }
+
+    function initKeywordEditor() {
+        const editor = document.getElementById('keyword-editor');
+        const entry = document.getElementById('f-keyword-entry');
+        const hidden = document.getElementById('f-keywords');
+        if (!editor || !entry || !hidden) return;
+
+        let keywords = [];
+
+        function syncHidden() {
+            if (hidden) hidden.value = keywords.join(', ');
+        }
+
+        function render() {
+            editor.querySelectorAll('.keyword-chip').forEach(function (chip) {
+                chip.remove();
+            });
+
+            keywords.forEach(function (keyword, index) {
+                const chip = document.createElement('span');
+                chip.className = 'keyword-chip';
+
+                const label = document.createElement('span');
+                label.textContent = keyword;
+
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'keyword-remove';
+                remove.setAttribute('aria-label', 'Remove ' + keyword);
+                remove.textContent = '\u00d7';
+                remove.addEventListener('click', function () {
+                    keywords.splice(index, 1);
+                    syncHidden();
+                    render();
+                    entry.focus();
+                });
+
+                chip.appendChild(label);
+                chip.appendChild(remove);
+                editor.insertBefore(chip, entry);
+            });
+
+            syncHidden();
+        }
+
+        function addKeywords(raw) {
+            String(raw || '')
+                .split(/[,;]/)
+                .map(function (keyword) { return keyword.trim(); })
+                .filter(function (keyword, index, all) {
+                    if (!keyword) return false;
+                    const lower = keyword.toLowerCase();
+                    return all.findIndex(function (item) {
+                        return item.toLowerCase() === lower;
+                    }) === index && !keywords.some(function (existing) {
+                        return existing.toLowerCase() === lower;
+                    });
+                })
+                .forEach(function (keyword) {
+                    keywords.push(keyword);
+                });
+            entry.value = '';
+            render();
+        }
+
+        String(hidden.value || '')
+            .split(/[,;]/)
+            .map(function (keyword) { return keyword.trim(); })
+            .filter(Boolean)
+            .forEach(function (keyword) {
+                if (!keywords.some(function (item) { return item.toLowerCase() === keyword.toLowerCase(); })) {
+                    keywords.push(keyword);
+                }
+            });
+        render();
+
+        entry.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' || event.key === ',') {
+                event.preventDefault();
+                addKeywords(entry.value);
+            } else if (event.key === 'Backspace' && !entry.value && keywords.length) {
+                keywords.pop();
+                syncHidden();
+                render();
+            }
+        });
+
+        entry.addEventListener('paste', function (event) {
+            const pasted = event.clipboardData ? event.clipboardData.getData('text') : '';
+            if (/[,;]/.test(pasted)) {
+                event.preventDefault();
+                addKeywords(entry.value + pasted);
+            }
+        });
+
+        entry.addEventListener('blur', function () {
+            if (entry.value.trim()) addKeywords(entry.value);
+        });
+
+        editor.addEventListener('click', function (event) {
+            if (event.target === editor) entry.focus();
+        });
     }
 
     function textBlockToHtml(text) {
@@ -448,8 +559,9 @@
         Object.keys(sectionRtes).forEach(function (idx) {
             const rte = sectionRtes[idx];
             if (rte) {
-                if (state.sections[idx] && state.sections[idx].mode !== 'html') {
-                    state.sections[idx].content = rte.getHtml();
+                const node = getSectionNode(idx);
+                if (node && node.mode !== 'html') {
+                    node.content = rte.getHtml();
                 }
                 rte.destroy();
             }
@@ -457,61 +569,85 @@
         sectionRtes = {};
     }
 
+    function getSectionNode(path) {
+        const parts = String(path).split('.').filter(Boolean).map(Number);
+        let nodeList = state.sections;
+        let node = null;
+        parts.forEach(function (part, index) {
+            node = nodeList[part];
+            if (index < parts.length - 1 && node) nodeList = node.subsections || [];
+        });
+        return node || null;
+    }
+
+    function getSectionParent(path) {
+        const parts = String(path).split('.').filter(Boolean).map(Number);
+        if (parts.length === 1) return { list: state.sections, index: parts[0] };
+        const parentPath = parts.slice(0, -1).join('.');
+        const parent = getSectionNode(parentPath);
+        return parent ? { list: parent.subsections, index: parts[parts.length - 1] } : null;
+    }
+
+    function renderSectionNode(node, path, level) {
+        const item = document.createElement('div');
+        item.className = 'repeater-item section-node section-level-' + level;
+        const isHtml = node.mode === 'html';
+        const levelName = level === 0 ? 'Section' : (level === 1 ? 'Sub-section' : 'Sub-sub-section');
+        const headingLabel = level === 0 ? 'Section Heading' : levelName + ' Title (optional)';
+
+        item.innerHTML =
+            '<div class="repeater-item-head">' +
+                '<span class="repeater-badge">' + levelName + '</span>' +
+                '<div class="repeater-controls">' +
+                    '<select class="form-control" style="width:auto;padding:4px 8px;font-size:12px;" onchange="updateSection(\'' + path + '\',\'mode\',this.value)">' +
+                        '<option value="rich"' + (!isHtml ? ' selected' : '') + '>Rich Editor</option>' +
+                        '<option value="html"' + (isHtml ? ' selected' : '') + '>Raw HTML</option>' +
+                    '</select>' +
+                    (level < 2 ? '<button type="button" class="btn btn-sm btn-gold" onclick="addSubsection(\'' + path + '\')"><i class="fas fa-plus"></i> Add ' + (level === 0 ? 'Sub-section' : 'Sub-sub-section') + '</button>' : '') +
+                    ((level > 0 || state.sections.length > 1) ? '<button type="button" class="btn btn-sm btn-danger" title="Remove" onclick="removeSectionRow(\'' + path + '\')"><i class="fas fa-trash"></i></button>' : '') +
+                '</div>' +
+            '</div>' +
+            '<div class="grid-2">' +
+                '<div class="form-group"><label>' + headingLabel + '</label><input type="text" class="form-control" value="' + esc(node.heading) + '" oninput="updateSection(\'' + path + '\',\'heading\',this.value)" placeholder="' + (level === 0 ? '1. Introduction' : 'Optional title') + '"></div>' +
+                '<div class="form-group"><label>Anchor ID (optional)</label><input type="text" class="form-control" value="' + esc(node.anchor) + '" oninput="updateSection(\'' + path + '\',\'anchor\',this.value)" placeholder="' + (level === 0 ? 'introduction' : 'optional-anchor') + '"></div>' +
+            '</div>' +
+            '<div class="form-group section-content-group" style="margin-bottom:0;">' +
+                '<label>' + (isHtml ? levelName + ' HTML Content' : levelName + ' Content') + '</label>' +
+                '<div class="section-editor-host"></div>' +
+            '</div>' +
+            '<div class="subsections-list"></div>';
+
+        const host = item.querySelector('.section-editor-host');
+        if (isHtml) {
+            const ta = document.createElement('textarea');
+            ta.className = 'form-control code-textarea';
+            ta.rows = level === 0 ? 10 : 7;
+            ta.placeholder = '<p>HTML content...</p>';
+            ta.value = node.content || '';
+            ta.addEventListener('input', function () { node.content = ta.value; });
+            host.appendChild(ta);
+        } else {
+            sectionRtes[path] = createRichEditor(host, {
+                minHeight: level === 0 ? 300 : 220,
+                placeholder: 'Write ' + levelName.toLowerCase() + ' content here...',
+                initialHtml: node.content || '',
+                onChange: function (html) { node.content = html; },
+            });
+        }
+
+        const subsectionList = item.querySelector('.subsections-list');
+        (node.subsections || []).forEach(function (child, childIndex) {
+            subsectionList.appendChild(renderSectionNode(child, path + '.' + childIndex, level + 1));
+        });
+        return item;
+    }
+
     function renderSections() {
         syncAndDestroySectionRtes();
-
         const box = document.getElementById('sections-list');
         box.innerHTML = '';
-
-        state.sections.forEach(function (sec, idx) {
-            const item = document.createElement('div');
-            item.className = 'repeater-item';
-            const isHtml = sec.mode === 'html';
-            item.innerHTML =
-                '<div class="repeater-item-head">' +
-                    '<span class="repeater-badge">Section #' + (idx + 1) + '</span>' +
-                    '<div class="repeater-controls">' +
-                        '<select class="form-control" style="width:auto;padding:4px 8px;font-size:12px;" onchange="updateSection(' + idx + ',\'mode\',this.value)">' +
-                            '<option value="rich"' + (!isHtml ? ' selected' : '') + '>Rich Editor (TinyMCE)</option>' +
-                            '<option value="html"' + (isHtml ? ' selected' : '') + '>Raw HTML</option>' +
-                        '</select>' +
-                        (idx > 0 ? '<button type="button" class="btn btn-sm btn-secondary" title="Move Up" onclick="moveSection(' + idx + ',-1)"><i class="fas fa-arrow-up"></i></button>' : '') +
-                        (idx < state.sections.length - 1 ? '<button type="button" class="btn btn-sm btn-secondary" title="Move Down" onclick="moveSection(' + idx + ',1)"><i class="fas fa-arrow-down"></i></button>' : '') +
-                        (state.sections.length > 1 ? '<button type="button" class="btn btn-sm btn-danger" title="Remove" onclick="removeSectionRow(' + idx + ')"><i class="fas fa-trash"></i></button>' : '') +
-                    '</div>' +
-                '</div>' +
-                '<div class="grid-2">' +
-                    '<div class="form-group"><label>Section Heading</label><input type="text" class="form-control" value="' + esc(sec.heading) + '" oninput="updateSection(' + idx + ',\'heading\',this.value)" placeholder="1. Introduction"></div>' +
-                    '<div class="form-group"><label>Anchor ID (optional)</label><input type="text" class="form-control" value="' + esc(sec.anchor) + '" oninput="updateSection(' + idx + ',\'anchor\',this.value)" placeholder="introduction"></div>' +
-                '</div>' +
-                '<div class="form-group" style="margin-bottom:0;">' +
-                    '<label>' + (isHtml ? 'Section HTML Content' : 'Section Content') + '</label>' +
-                    '<div class="section-editor-host"></div>' +
-                '</div>';
-
-            box.appendChild(item);
-
-            const host = item.querySelector('.section-editor-host');
-            if (isHtml) {
-                const ta = document.createElement('textarea');
-                ta.className = 'form-control code-textarea';
-                ta.rows = 10;
-                ta.placeholder = '<p>HTML content...</p>';
-                ta.value = sec.content || '';
-                ta.addEventListener('input', function () {
-                    state.sections[idx].content = ta.value;
-                });
-                host.appendChild(ta);
-            } else {
-                sectionRtes[idx] = createRichEditor(host, {
-                    minHeight: 300,
-                    placeholder: 'Write section content here...',
-                    initialHtml: sec.content || '',
-                    onChange: function (html) {
-                        state.sections[idx].content = html;
-                    },
-                });
-            }
+        state.sections.forEach(function (section, index) {
+            box.appendChild(renderSectionNode(section, String(index), 0));
         });
     }
 
@@ -541,21 +677,32 @@
 
     window.addSectionRow = function () {
         syncAndDestroySectionRtes();
-        state.sections.push({ heading: '', anchor: '', mode: 'rich', content: '' });
+        state.sections.push(normalizeSectionNode({ heading: '', anchor: '', mode: 'rich', content: '' }));
         renderSections();
     };
-    window.removeSectionRow = function (idx) {
+    window.addSubsection = function (path) {
         syncAndDestroySectionRtes();
-        state.sections.splice(idx, 1);
+        const node = getSectionNode(path);
+        if (!node || (String(path).split('.').length >= 3)) return;
+        node.subsections = Array.isArray(node.subsections) ? node.subsections : [];
+        node.subsections.push(normalizeSectionNode({ heading: '', anchor: '', mode: 'rich', content: '' }));
         renderSections();
     };
-    window.updateSection = function (idx, key, value) {
+    window.removeSectionRow = function (path) {
+        syncAndDestroySectionRtes();
+        const parent = getSectionParent(path);
+        if (parent) parent.list.splice(parent.index, 1);
+        renderSections();
+    };
+    window.updateSection = function (path, key, value) {
+        const node = getSectionNode(path);
+        if (!node) return;
         if (key === 'mode') {
             syncAndDestroySectionRtes();
-            state.sections[idx][key] = value;
+            node[key] = value;
             renderSections();
         } else {
-            state.sections[idx][key] = value;
+            node[key] = value;
         }
     };
     window.moveSection = function (idx, dir) {
@@ -606,11 +753,17 @@
     };
 
     function collectData() {
-        state.sections.forEach(function (s, idx) {
-            if (s.mode !== 'html' && sectionRtes[idx]) {
-                s.content = sectionRtes[idx].getHtml();
-            }
-        });
+        function syncNodeRtes(nodes) {
+            nodes.forEach(function (node) {
+                Object.keys(sectionRtes).forEach(function (path) {
+                    if (getSectionNode(path) === node && node.mode !== 'html') {
+                        node.content = sectionRtes[path].getHtml();
+                    }
+                });
+                syncNodeRtes(node.subsections || []);
+            });
+        }
+        syncNodeRtes(state.sections);
 
         return {
             public_code: val('f-public-code') || '1101',
@@ -731,16 +884,33 @@
         if (d.body_mode === 'html') {
             bodyHtml = d.raw_body_html || '';
         } else {
+            function buildSectionNodeHtml(node, level) {
+                const id = node.anchor.trim() || slugify(node.heading);
+                const headingTag = level === 0 ? 'h2' : (level === 1 ? 'h3' : 'h4');
+                const heading = node.heading.trim()
+                    ? '            <' + headingTag + '>' + esc(node.heading.trim()) + '</' + headingTag + '>\n'
+                    : '';
+                const content = ensureHtml(node.content);
+                const children = (node.subsections || [])
+                    .filter(function (child) {
+                        return child.heading.trim() !== '' || child.content.trim() !== '' || (child.subsections || []).length;
+                    })
+                    .map(function (child) { return buildSectionNodeHtml(child, level + 1); })
+                    .join('\n\n');
+                const childIndent = level === 0 ? '            ' : '                ';
+                return '        <section id="' + esc(id) + '">\n' +
+                    heading +
+                    (content ? childIndent + content + '\n' : '') +
+                    (children ? '            ' + children + '\n' : '') +
+                    '        </section>';
+            }
+
             bodyHtml = d.sections
-                .filter(function (s) { return s.heading.trim() !== '' || s.content.trim() !== ''; })
-                .map(function (s) {
-                    const id = s.anchor.trim() || slugify(s.heading);
-                    const inner = ensureHtml(s.content);
-                    return '        <section id="' + esc(id) + '">\n' +
-                        (s.heading.trim() ? '            <h2>' + esc(s.heading.trim()) + '</h2>\n' : '') +
-                        '            ' + inner + '\n' +
-                        '        </section>';
-                }).join('\n\n');
+                .filter(function (s) {
+                    return s.heading.trim() !== '' || s.content.trim() !== '' || (s.subsections || []).length;
+                })
+                .map(function (s) { return buildSectionNodeHtml(s, 0); })
+                .join('\n\n');
         }
 
         const statements = [
@@ -1124,6 +1294,17 @@ ${referencesSection}
         if (typeof window.tinymce !== 'undefined') {
             window.tinymce.triggerSave();
         }
+        const status = document.getElementById('builderPublicationStatus');
+        const scheduledAt = document.getElementById('builderScheduledAt');
+        const scheduledAtUtc = document.getElementById('builderScheduledAtUtc');
+        scheduledAtUtc.value = '';
+        if (status && status.value === 'scheduled') {
+            const localDate = new Date(scheduledAt.value);
+            if (!scheduledAt.value || Number.isNaN(localDate.getTime()) || localDate.getTime() <= Date.now()) {
+                return false;
+            }
+            scheduledAtUtc.value = localDate.toISOString().slice(0, 19);
+        }
         const data = collectData();
         document.getElementById('generated-page-content').value = buildArticleHtml(data);
         return true;
@@ -1133,6 +1314,87 @@ ${referencesSection}
         if (!PREVIEW_URL) return;
         window.open(PREVIEW_URL, '_blank', 'width=1200,height=800,scrollbars=yes,resizable=yes');
     };
+
+    function initBuilderPublicationControl() {
+        const status = document.getElementById('builderPublicationStatus');
+        const modal = document.getElementById('schedulePublicationModal');
+        const scheduledAt = document.getElementById('builderScheduledAt');
+        const scheduledAtUtc = document.getElementById('builderScheduledAtUtc');
+        const closeButton = document.getElementById('scheduleModalClose');
+        const cancelButton = document.getElementById('scheduleModalCancel');
+        const confirmButton = document.getElementById('scheduleModalConfirm');
+        const form = document.getElementById('builderForm');
+        if (!status || !modal || !scheduledAt || !scheduledAtUtc || !form) return;
+
+        const scheduledValue = scheduledAt.getAttribute('data-scheduled-value');
+        if (scheduledValue) {
+            const date = new Date(String(scheduledValue).replace(' ', 'T'));
+            if (!Number.isNaN(date.getTime())) {
+                const pad = function (value) { return String(value).padStart(2, '0'); };
+                scheduledAt.value =
+                    date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+                    'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+            }
+        }
+
+        function openScheduleModal() {
+            if (!scheduledAt.value) {
+                const minimum = new Date(Date.now() + 5 * 60 * 1000);
+                const pad = function (value) { return String(value).padStart(2, '0'); };
+                scheduledAt.value =
+                    minimum.getFullYear() + '-' + pad(minimum.getMonth() + 1) + '-' + pad(minimum.getDate()) +
+                    'T' + pad(minimum.getHours()) + ':' + pad(minimum.getMinutes());
+            }
+            const minimum = new Date(Date.now() + 5 * 60 * 1000);
+            const pad = function (value) { return String(value).padStart(2, '0'); };
+            scheduledAt.min =
+                minimum.getFullYear() + '-' + pad(minimum.getMonth() + 1) + '-' + pad(minimum.getDate()) +
+                'T' + pad(minimum.getHours()) + ':' + pad(minimum.getMinutes());
+            scheduledAt.required = true;
+            modal.classList.add('open');
+            modal.setAttribute('aria-hidden', 'false');
+            scheduledAt.focus();
+        }
+
+        function closeScheduleModal() {
+            modal.classList.remove('open');
+            modal.setAttribute('aria-hidden', 'true');
+            status.value = 'published';
+        }
+
+        status.addEventListener('change', function () {
+            if (status.value === 'scheduled') {
+                openScheduleModal();
+            } else {
+                scheduledAtUtc.value = '';
+                form.requestSubmit();
+            }
+        });
+
+        closeButton && closeButton.addEventListener('click', closeScheduleModal);
+        cancelButton && cancelButton.addEventListener('click', closeScheduleModal);
+        modal.addEventListener('click', function (event) {
+            if (event.target === modal) closeScheduleModal();
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && modal.classList.contains('open')) closeScheduleModal();
+        });
+
+        confirmButton && confirmButton.addEventListener('click', function () {
+            if (!scheduledAt.reportValidity()) return;
+            const localDate = new Date(scheduledAt.value);
+            if (Number.isNaN(localDate.getTime()) || localDate.getTime() <= Date.now()) {
+                scheduledAt.setCustomValidity('Choose a future date and time.');
+                scheduledAt.reportValidity();
+                scheduledAt.setCustomValidity('');
+                return;
+            }
+            scheduledAtUtc.value = localDate.toISOString().slice(0, 19);
+            modal.classList.remove('open');
+            modal.setAttribute('aria-hidden', 'true');
+            form.requestSubmit();
+        });
+    }
 
     function setUploadStatus(msg, type) {
         const el = document.getElementById('builderImageStatus');
@@ -1199,6 +1461,8 @@ ${referencesSection}
 
     // Initialize UI
     populateStaticFields();
+    initKeywordEditor();
+    initBuilderPublicationControl();
 
     const absHost = document.getElementById('abstract-rich-host');
     if (absHost) {
