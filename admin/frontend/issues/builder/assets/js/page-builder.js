@@ -1297,8 +1297,9 @@ ${referencesSection}
         const status = document.getElementById('builderPublicationStatus');
         const scheduledAt = document.getElementById('builderScheduledAt');
         const scheduledAtUtc = document.getElementById('builderScheduledAtUtc');
+        const saveAction = document.getElementById('builderSaveAction');
         scheduledAtUtc.value = '';
-        if (status && status.value === 'scheduled') {
+        if ((status && status.value === 'scheduled') || (saveAction && saveAction.value === 'reschedule')) {
             const localDate = new Date(scheduledAt.value);
             if (!scheduledAt.value || Number.isNaN(localDate.getTime()) || localDate.getTime() <= Date.now()) {
                 return false;
@@ -1323,8 +1324,10 @@ ${referencesSection}
         const closeButton = document.getElementById('scheduleModalClose');
         const cancelButton = document.getElementById('scheduleModalCancel');
         const confirmButton = document.getElementById('scheduleModalConfirm');
+        const rescheduleButton = document.getElementById('builderRescheduleButton');
+        const saveAction = document.getElementById('builderSaveAction');
         const form = document.getElementById('builderForm');
-        if (!status || !modal || !scheduledAt || !scheduledAtUtc || !form) return;
+        if (!modal || !scheduledAt || !scheduledAtUtc || !form) return;
 
         const scheduledValue = scheduledAt.getAttribute('data-scheduled-value');
         if (scheduledValue) {
@@ -1337,19 +1340,18 @@ ${referencesSection}
             }
         }
 
-        function openScheduleModal() {
-            if (!scheduledAt.value) {
-                const minimum = new Date(Date.now() + 5 * 60 * 1000);
-                const pad = function (value) { return String(value).padStart(2, '0'); };
-                scheduledAt.value =
-                    minimum.getFullYear() + '-' + pad(minimum.getMonth() + 1) + '-' + pad(minimum.getDate()) +
-                    'T' + pad(minimum.getHours()) + ':' + pad(minimum.getMinutes());
-            }
+        function openScheduleModal(clearExistingTime) {
             const minimum = new Date(Date.now() + 5 * 60 * 1000);
             const pad = function (value) { return String(value).padStart(2, '0'); };
-            scheduledAt.min =
+            const minimumValue =
                 minimum.getFullYear() + '-' + pad(minimum.getMonth() + 1) + '-' + pad(minimum.getDate()) +
                 'T' + pad(minimum.getHours()) + ':' + pad(minimum.getMinutes());
+            scheduledAt.min = minimumValue;
+            if (clearExistingTime) {
+                scheduledAt.value = '';
+            } else if (!scheduledAt.value) {
+                scheduledAt.value = minimumValue;
+            }
             scheduledAt.required = true;
             modal.classList.add('open');
             modal.setAttribute('aria-hidden', 'false');
@@ -1359,16 +1361,24 @@ ${referencesSection}
         function closeScheduleModal() {
             modal.classList.remove('open');
             modal.setAttribute('aria-hidden', 'true');
-            status.value = 'published';
+            if (status) status.value = 'published';
+            if (saveAction) saveAction.value = 'save_changes';
         }
 
-        status.addEventListener('change', function () {
-            if (status.value === 'scheduled') {
-                openScheduleModal();
-            } else {
-                scheduledAtUtc.value = '';
-                form.requestSubmit();
-            }
+        if (status) {
+            status.addEventListener('change', function () {
+                if (status.value === 'scheduled') {
+                    openScheduleModal(false);
+                } else {
+                    scheduledAtUtc.value = '';
+                    form.requestSubmit();
+                }
+            });
+        }
+
+        rescheduleButton && rescheduleButton.addEventListener('click', function () {
+            if (saveAction) saveAction.value = 'reschedule';
+            openScheduleModal(true);
         });
 
         closeButton && closeButton.addEventListener('click', closeScheduleModal);
@@ -1390,6 +1400,7 @@ ${referencesSection}
                 return;
             }
             scheduledAtUtc.value = localDate.toISOString().slice(0, 19);
+            if (saveAction) saveAction.value = 'reschedule';
             modal.classList.remove('open');
             modal.setAttribute('aria-hidden', 'true');
             form.requestSubmit();

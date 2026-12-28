@@ -48,6 +48,7 @@ try {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $page_content = trim((string) ($_POST['page_content'] ?? ''));
+        $save_action = trim((string) ($_POST['save_action'] ?? ''));
         $requested_status = trim((string) ($_POST['status'] ?? 'draft'));
         if (!in_array($requested_status, ['draft', 'published', 'scheduled'], true)) {
             throw new InvalidArgumentException('Choose a valid publication status.');
@@ -55,9 +56,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $existing_status = (string) ($issue['status'] ?? 'draft');
         $existing_published_at = $issue['published_at'] ?? null;
-        $published_at = null;
+        $published_at = $existing_published_at;
 
-        if ($requested_status === 'scheduled') {
+        if ($save_action === 'save_changes') {
+            if (!in_array($existing_status, ['scheduled', 'published', 'archived'], true)) {
+                throw new InvalidArgumentException('This article is not available for content-only saving.');
+            }
+            $status = $existing_status;
+        } elseif ($save_action === 'reschedule' || $requested_status === 'scheduled') {
             $scheduled_input = trim((string) ($_POST['scheduled_at_utc'] ?? ''));
             $scheduled_at = DateTime::createFromFormat('!Y-m-d\TH:i:s', $scheduled_input, new DateTimeZone('UTC'));
             $date_errors = DateTime::getLastErrors();
@@ -108,11 +114,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             bjiks_sync_archived_issues($conn);
         }
 
-        $_SESSION['success'] = $requested_status === 'scheduled'
+        $_SESSION['success'] = $save_action === 'save_changes'
+            ? 'Article changes saved successfully!'
+            : ($save_action === 'reschedule' || $requested_status === 'scheduled'
             ? 'Article page saved and scheduled successfully!'
             : ($requested_status === 'published'
                 ? 'Article page saved and published successfully!'
-                : 'Article page saved as draft successfully!');
+                : 'Article page saved as draft successfully!'));
         header('Location: ./?issue_id=' . $issue_id);
         exit;
     } catch (Exception $e) {
@@ -235,6 +243,8 @@ $defaults = [
 ];
 
 $initial_data = $saved_builder_data ? array_merge($defaults, $saved_builder_data) : $defaults;
+$issue_status = (string) ($issue['status'] ?? 'draft');
+$is_draft_article = $issue_status === 'draft';
 $upload_url = '../../../backend/issues/upload-image.php';
 $preview_url = '../preview/?issue_id=' . $issue_id;
 $editor_url = '../editor/?issue_id=' . $issue_id;
@@ -598,10 +608,22 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                         <button type="button" class="btn btn-info" onclick="openPreview()">
                             <i class="fas fa-external-link-alt"></i> Live Preview
                         </button>
-                        <select id="builderPublicationStatus" name="status" class="builder-publication-dropdown" aria-label="Publish action">
-                            <option value="published" <?php echo $issue['status'] !== 'scheduled' && !($issue['status'] === 'published' && strtotime((string) $issue['published_at']) > time()) ? 'selected' : ''; ?>>Publish</option>
-                            <option value="scheduled" <?php echo $issue['status'] === 'scheduled' || ($issue['status'] === 'published' && strtotime((string) $issue['published_at']) > time()) ? 'selected' : ''; ?>>Schedule</option>
-                        </select>
+                        <?php if ($is_draft_article): ?>
+                            <select id="builderPublicationStatus" name="status" class="builder-publication-dropdown" aria-label="Publish action">
+                                <option value="published" selected>Publish Now</option>
+                                <option value="scheduled">Schedule</option>
+                            </select>
+                        <?php else: ?>
+                            <input type="hidden" name="save_action" id="builderSaveAction" value="save_changes">
+                            <button type="submit" class="btn btn-success">
+                                <i class="fas fa-save"></i> Save Changes
+                            </button>
+                            <?php if ($issue_status === 'scheduled' || $issue_status === 'published'): ?>
+                                <button type="button" class="btn btn-secondary" id="builderRescheduleButton">
+                                    <i class="fas fa-calendar-alt"></i> Reschedule
+                                </button>
+                            <?php endif; ?>
+                        <?php endif; ?>
                         <input type="hidden" name="scheduled_at_utc" id="builderScheduledAtUtc">
                     </div>
                 </div>
@@ -641,6 +663,6 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
         };
     </script>
     <script src="./assets/vendor/tinymce/tinymce.min.js"></script>
-    <script src="./assets/js/page-builder.js?v=20261228"></script>
+    <script src="./assets/js/page-builder.js?v=20261228-2"></script>
 </body>
 </html>
