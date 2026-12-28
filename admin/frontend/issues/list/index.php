@@ -14,6 +14,8 @@ if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== tru
 require_once __DIR__ . '/../../../includes/db.php';
 require_once dirname(__DIR__, 4) . '/public/includes/issue-helpers.php';
 
+bjiks_ensure_issue_status_schema($conn);
+
 $action   = $_POST['action'] ?? $_GET['action'] ?? '';
 $issue_id = $_GET['id'] ?? $_POST['issue_id'] ?? null;
 

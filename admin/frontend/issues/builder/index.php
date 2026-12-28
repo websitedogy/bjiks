@@ -16,6 +16,8 @@ require_once __DIR__ . '/../../../includes/page-content-helpers.php';
 require_once dirname(__DIR__, 4) . '/public/includes/article-id-helpers.php';
 require_once dirname(__DIR__, 4) . '/public/includes/issue-helpers.php';
 
+bjiks_ensure_issue_status_schema($conn);
+
 $issue_id = isset($_GET['issue_id']) ? (int) $_GET['issue_id'] : 0;
 
 if ($issue_id <= 0) {
