@@ -34,7 +34,7 @@ if ($result) {
     $stats = array_merge($stats, $result->fetch_assoc());
 }
 try {
-    $issues_count = $conn->query("SELECT COUNT(*) AS c FROM issues WHERE status = 'published'");
+    $issues_count = $conn->query("SELECT COUNT(*) AS c FROM issues WHERE status = 'published' AND published_at <= NOW()");
     if ($issues_count) {
         $stats['current_issues'] = (int) $issues_count->fetch_assoc()['c'];
     }

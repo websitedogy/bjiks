@@ -148,7 +148,7 @@ if (!function_exists('bjiks_get_latest_published_issue_pair')) {
     {
         $sql = "SELECT volume, issue
                 FROM issues
-                WHERE status = 'published'
+                WHERE status = 'published' AND published_at <= NOW()
                   AND volume IS NOT NULL AND volume != ''
                   AND issue IS NOT NULL AND issue != ''
                 ORDER BY CAST(volume AS UNSIGNED) DESC, CAST(issue AS UNSIGNED) DESC
@@ -183,6 +183,7 @@ if (!function_exists('bjiks_sync_archived_issues')) {
             "UPDATE issues
              SET status = 'archived'
              WHERE status = 'published'
+               AND published_at <= NOW()
                AND (
                    CAST(volume AS UNSIGNED) < ?
                    OR (
@@ -210,6 +211,7 @@ if (!function_exists('bjiks_get_published_volume_issue_articles')) {
                     page_content, data, volume, issue, pdf_file, doi_suffix
              FROM issues
              WHERE status = 'published'
+               AND published_at <= NOW()
                AND CAST(volume AS CHAR) = ?
                AND CAST(issue AS CHAR) = ?
              ORDER BY data ASC, published_at ASC, created_at ASC"
@@ -242,6 +244,7 @@ if (!function_exists('bjiks_get_current_issue_meta')) {
                     MAX(NULLIF(data, '')) AS period_end
              FROM issues
              WHERE status = 'published'
+               AND published_at <= NOW()
                AND CAST(volume AS CHAR) = ?
                AND CAST(issue AS CHAR) = ?"
         );

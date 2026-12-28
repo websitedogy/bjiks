@@ -31,7 +31,8 @@ if (($conn instanceof mysqli) && !$conn->connect_error && preg_match('/^\d{4,}$/
 } elseif (($conn instanceof mysqli) && !$conn->connect_error && ctype_digit($code)) {
     $stmt = $conn->prepare("
         SELECT * FROM issues
-        WHERE id = ? AND status IN ('published', 'archived')
+        WHERE id = ?
+          AND (status = 'archived' OR (status = 'published' AND published_at <= NOW()))
         LIMIT 1
     ");
     if ($stmt) {

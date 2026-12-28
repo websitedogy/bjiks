@@ -322,6 +322,7 @@ body {
 .status-published{ background:rgba(40,167,69,.1); color:#155724; }
 .status-draft    { background:rgba(255,193,7,.1);  color:#856404; }
 .status-archived { background:rgba(220,53,69,.1);  color:#721c24; }
+.status-scheduled{ background:rgba(0,123,255,.1);  color:#004085; }
 
 .action-buttons {
     display:flex;

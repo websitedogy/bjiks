@@ -66,6 +66,73 @@ function bjiks_issue_pdf_upload_dir(): string {
     return $dir;
 }
 
+function bjiks_issue_publication_values(mysqli $conn, string $requested_status, string $scheduled_utc_input, ?string $existing_published_at = null, ?string $existing_status = null): array {
+    if (!in_array($requested_status, ['draft', 'published', 'scheduled', 'archived'], true)) {
+        throw new InvalidArgumentException('Choose a valid issue status.');
+    }
+
+    if ($requested_status === 'scheduled') {
+        $scheduled_at = DateTime::createFromFormat('!Y-m-d\TH:i:s', $scheduled_utc_input, new DateTimeZone('UTC'));
+        $date_errors = DateTime::getLastErrors();
+        if (
+            !$scheduled_at
+            || ($date_errors !== false && ($date_errors['warning_count'] > 0 || $date_errors['error_count'] > 0))
+            || $scheduled_at->format('Y-m-d\TH:i:s') !== $scheduled_utc_input
+        ) {
+            throw new InvalidArgumentException('Enter a valid scheduled publication date and time.');
+        }
+
+        $scheduled_utc = $scheduled_at->format('Y-m-d H:i:s');
+        $stmt = $conn->prepare("
+            SELECT DATE_FORMAT(CONVERT_TZ(?, '+00:00', @@session.time_zone), '%Y-%m-%d %H:%i:%s') AS scheduled_at,
+                   ? > UTC_TIMESTAMP() AS is_future
+        ");
+        if (!$stmt) {
+            throw new RuntimeException('Could not validate the scheduled publication time.');
+        }
+        $stmt->bind_param('ss', $scheduled_utc, $scheduled_utc);
+        $stmt->execute();
+        $schedule_check = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        $published_at = (string) ($schedule_check['scheduled_at'] ?? '');
+        if ($published_at === '') {
+            throw new RuntimeException('Could not convert the scheduled publication time to the database time zone.');
+        }
+        if ((int) ($schedule_check['is_future'] ?? 0) !== 1) {
+            throw new InvalidArgumentException('Scheduled publication time must be in the future.');
+        }
+
+        return ['status' => 'published', 'published_at' => $published_at, 'scheduled' => true];
+    }
+
+    $now_result = $conn->query("SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s') AS db_now");
+    if (!$now_result) {
+        throw new RuntimeException('Could not read the database clock.');
+    }
+    $db_now = (string) ($now_result->fetch_assoc()['db_now'] ?? '');
+    if ($db_now === '') {
+        throw new RuntimeException('Could not read the database clock.');
+    }
+
+    if ($requested_status === 'published') {
+        if ($existing_status === 'published' && $existing_published_at !== null && $existing_published_at <= $db_now) {
+            return ['status' => 'published', 'published_at' => $existing_published_at, 'scheduled' => false];
+        }
+        return ['status' => 'published', 'published_at' => $db_now, 'scheduled' => false];
+    }
+
+    if ($requested_status === 'draft') {
+        return ['status' => 'draft', 'published_at' => null, 'scheduled' => false];
+    }
+
+    $archive_date = $existing_published_at;
+    if ($archive_date === null || ($existing_status === 'published' && $archive_date > $db_now)) {
+        $archive_date = $db_now;
+    }
+
+    return ['status' => 'archived', 'published_at' => $archive_date, 'scheduled' => false];
+}
+
 /* ── CRUD functions ── */
 function handleAddIssue() {
     global $conn;
@@ -82,13 +149,15 @@ function handleAddIssue() {
         $canonical   = '';
         $robots      = 'index';
         $og_image    = '';
-        $status      = sanitize_input($_POST['status']);
+        $requested_status = sanitize_input($_POST['status'] ?? 'draft');
+        $publication = bjiks_issue_publication_values($conn, $requested_status, trim((string) ($_POST['scheduled_at_utc'] ?? '')));
+        $status      = $publication['status'];
         $author      = sanitize_input($_POST['author_name']);
         $data        = sanitize_input($_POST['data']);
         $volume      = (int) ($_POST['volume'] ?? 1);
         $issue       = (int) ($_POST['issue'] ?? 1);
         $doi_suffix  = bjiks_normalize_doi_suffix($_POST['doi_suffix'] ?? '');
-        $pub         = date('Y-m-d H:i:s');
+        $pub         = $publication['published_at'];
         if ($author === '') {
             $author = 'Editorial Office';
         }
@@ -136,7 +205,7 @@ $stmt->execute([$title,$slug,$excerpt,$meta_title,$meta_desc,$meta_kw,$focus_kw,
         if ($stmt->errno) {
             throw new Exception($stmt->error);
         }
-        if ($status === 'published') {
+        if ($status === 'published' && !$publication['scheduled']) {
             bjiks_sync_archived_issues($conn);
         }
         $_SESSION['success'] = "Issue created successfully!";
@@ -163,7 +232,7 @@ function handleEditIssue() {
         $canonical   = '';
         $robots      = 'index';
         $og_image    = '';
-        $status      = sanitize_input($_POST['status']);
+        $requested_status = sanitize_input($_POST['status'] ?? 'draft');
         $author      = sanitize_input($_POST['author_name']);
         $data        = sanitize_input($_POST['data']);
                 $volume      = (int) ($_POST['volume'] ?? 1);
@@ -175,10 +244,19 @@ function handleEditIssue() {
         
         // Preserve existing PDF unless a new file is uploaded
         $pdf_file = null;
-        $existing_stmt = $conn->prepare("SELECT pdf_file FROM issues WHERE id=?");
+        $existing_stmt = $conn->prepare("SELECT pdf_file, status, published_at FROM issues WHERE id=?");
         $existing_stmt->execute([(int) $issue_id]);
         $existing_row = $existing_stmt->get_result()->fetch_assoc();
         $pdf_file = $existing_row['pdf_file'] ?? null;
+        $publication = bjiks_issue_publication_values(
+            $conn,
+            $requested_status,
+            trim((string) ($_POST['scheduled_at_utc'] ?? '')),
+            $existing_row['published_at'] ?? null,
+            $existing_row['status'] ?? null
+        );
+        $status = $publication['status'];
+        $pub = $publication['published_at'];
 
         // Handle PDF upload
         if (isset($_FILES['pdf_file']) && $_FILES['pdf_file']['error'] === UPLOAD_ERR_OK) {
@@ -216,17 +294,17 @@ function handleEditIssue() {
                 title=?,slug=?,excerpt=?,meta_title=?,meta_description=?,meta_keywords=?,
                 focus_keyword=?,secondary_keywords=?,h1_heading=?,canonical_url=?,og_image=?,robots_index=?,
                 status=?,author_name=?,volume=?,issue=?,pdf_file=?,data=?,doi_suffix=?,
-                published_at = CASE WHEN ? = 'published' AND published_at IS NULL THEN NOW() ELSE published_at END
+                published_at=?
             WHERE id=?
         ");
         if (!$stmt) {
             throw new Exception($conn->error ?: 'Could not prepare update.');
         }
-        $stmt->execute([$title,$slug,$excerpt,$meta_title,$meta_desc,$meta_kw,$focus_kw,$secondary,$h1_heading,$canonical,$og_image,$robots,$status,$author,$volume,$issue,$pdf_file,$data,$doi_suffix,$status,(int) $issue_id]);
+        $stmt->execute([$title,$slug,$excerpt,$meta_title,$meta_desc,$meta_kw,$focus_kw,$secondary,$h1_heading,$canonical,$og_image,$robots,$status,$author,$volume,$issue,$pdf_file,$data,$doi_suffix,$pub,(int) $issue_id]);
         if ($stmt->errno) {
             throw new Exception($stmt->error);
         }
-        if ($status === 'published') {
+        if ($status === 'published' && !$publication['scheduled']) {
             bjiks_sync_archived_issues($conn);
         }
         $_SESSION['success'] = "Issue updated successfully!";
@@ -262,9 +340,8 @@ function handleToggleStatus($issue_id) {
         $issue = $stmt->get_result()->fetch_assoc();
         if ($issue) {
             $new_status  = ($issue['status'] === 'published') ? 'draft' : 'published';
-            $published_at= ($new_status === 'published') ? date('Y-m-d H:i:s') : null;
-            $stmt = $conn->prepare("UPDATE issues SET status=?,published_at=? WHERE id=?");
-            $stmt->execute([$new_status, $published_at, $issue_id]);
+            $stmt = $conn->prepare("UPDATE issues SET status=?,published_at=IF(?='published', NOW(), NULL) WHERE id=?");
+            $stmt->execute([$new_status, $new_status, $issue_id]);
             if ($new_status === 'published') {
                 bjiks_sync_archived_issues($conn);
             }
@@ -308,7 +385,11 @@ function createSlug($title, $exclude_id = null) {
 $current_issue = null;
 if ($action === 'edit' && $issue_id) {
     try {
-        $stmt = $conn->prepare("SELECT * FROM issues WHERE id=?");
+        $stmt = $conn->prepare("
+            SELECT *, (status = 'published' AND published_at > NOW()) AS is_scheduled,
+                   UNIX_TIMESTAMP(published_at) AS scheduled_timestamp
+            FROM issues WHERE id=?
+        ");
         $stmt->execute([$issue_id]);
         $current_issue = $stmt->get_result()->fetch_assoc();
     } catch (Exception $e) {
@@ -333,7 +414,9 @@ $total_pages = ceil($total_records / $records_per_page);
 $issues = [];
 try {
     $stmt = $conn->prepare("
-        SELECT id,title,slug,excerpt,status,view_count,created_at,updated_at,published_at,author_name,volume,issue,pdf_file,data
+        SELECT id,title,slug,excerpt,status,view_count,created_at,updated_at,published_at,
+               (status = 'published' AND published_at > NOW()) AS is_scheduled,
+               author_name,volume,issue,pdf_file,data
         FROM issues ORDER BY created_at DESC LIMIT ? OFFSET ?
     ");
     $stmt->bind_param("ii", $records_per_page, $offset);
@@ -453,13 +536,19 @@ try {
                 <div class="form-row">
                     <div class="form-group">
                         <label class="form-label">Status</label>
-                        <select name="status" class="form-control">
-                            <?php foreach (['draft','published','archived'] as $s): ?>
-                                <option value="<?php echo $s; ?>" <?php echo ($current_issue['status'] ?? '') === $s ? 'selected' : ''; ?>>
-                                    <?php echo ucfirst($s); ?>
-                                </option>
-                            <?php endforeach; ?>
+                        <select name="status" id="issueStatus" class="form-control">
+                            <option value="draft" <?php echo ($current_issue && !$current_issue['is_scheduled'] && $current_issue['status'] === 'draft') || !$current_issue ? 'selected' : ''; ?>>Draft</option>
+                            <option value="published" <?php echo $current_issue && !$current_issue['is_scheduled'] && $current_issue['status'] === 'published' ? 'selected' : ''; ?>>Publish Now</option>
+                            <option value="scheduled" <?php echo $current_issue && $current_issue['is_scheduled'] ? 'selected' : ''; ?>>Schedule</option>
+                            <option value="archived" <?php echo $current_issue && $current_issue['status'] === 'archived' ? 'selected' : ''; ?>>Archived</option>
                         </select>
+                    </div>
+                    <div class="form-group" id="scheduledAtGroup">
+                        <label class="form-label" for="scheduledAt">Publish Date &amp; Time</label>
+                        <input type="datetime-local" id="scheduledAt" class="form-control"
+                               data-scheduled-timestamp="<?php echo htmlspecialchars((string) ($current_issue['scheduled_timestamp'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="scheduled_at_utc" id="scheduledAtUtc">
+                        <small style="color: var(--text-mid);">Uses your browser's local time.</small>
                     </div>
                     <div class="form-group">
                         <label class="form-label">Excerpt</label>
@@ -572,8 +661,9 @@ try {
                                 </td>
                                 <td class="col-author"><?php echo htmlspecialchars($issue['author_name'] ?? '—'); ?></td>
                                 <td class="col-status">
-                                    <span class="status-badge status-<?php echo $issue['status']; ?>">
-                                        <?php echo ucfirst($issue['status']); ?>
+                                    <?php $display_status = $issue['is_scheduled'] ? 'scheduled' : $issue['status']; ?>
+                                    <span class="status-badge status-<?php echo htmlspecialchars($display_status, ENT_QUOTES, 'UTF-8'); ?>">
+                                        <?php echo ucfirst($display_status); ?>
                                     </span>
                                 </td>
                                 <td class="col-views" style="text-align:center;">
@@ -614,8 +704,8 @@ try {
                                         <!-- Toggle Status -->
                                         <a href="?action=toggle_status&id=<?php echo $issue['id']; ?>"
                                            class="btn btn-sm <?php echo $issue['status'] === 'published' ? 'btn-warning' : 'btn-success'; ?>"
-                                           title="<?php echo $issue['status'] === 'published' ? 'Unpublish' : 'Publish'; ?>"
-                                           onclick="return confirm('<?php echo $issue['status'] === 'published' ? 'Unpublish' : 'Publish'; ?> this issue?')">
+                                           title="<?php echo $issue['status'] === 'published' ? ($issue['is_scheduled'] ? 'Cancel Schedule' : 'Unpublish') : 'Publish'; ?>"
+                                           onclick="return confirm('<?php echo $issue['status'] === 'published' ? ($issue['is_scheduled'] ? 'Cancel this schedule' : 'Unpublish') : 'Publish'; ?> this issue?')">
                                             <i class="fas fa-<?php echo $issue['status'] === 'published' ? 'eye-slash' : 'eye'; ?>"></i>
                                         </a>
                                         <!-- Delete -->
@@ -676,5 +766,47 @@ try {
 
 
 <script src="./assets/js/issues-list.js"></script>
+<script>
+    (function () {
+        var status = document.getElementById('issueStatus');
+        var scheduleGroup = document.getElementById('scheduledAtGroup');
+        var scheduledAt = document.getElementById('scheduledAt');
+        var scheduledAtUtc = document.getElementById('scheduledAtUtc');
+        var form = document.getElementById('issueForm');
+        if (!status || !scheduleGroup || !scheduledAt || !scheduledAtUtc || !form) return;
+
+        function formatLocalDateTime(date) {
+            var pad = function (value) { return String(value).padStart(2, '0'); };
+            return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+                + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+        }
+
+        var timestamp = Number(scheduledAt.getAttribute('data-scheduled-timestamp'));
+        if (timestamp > 0) {
+            scheduledAt.value = formatLocalDateTime(new Date(timestamp * 1000));
+        }
+
+        function updateScheduleField() {
+            var scheduling = status.value === 'scheduled';
+            scheduleGroup.style.display = scheduling ? '' : 'none';
+            scheduledAt.required = scheduling;
+        }
+
+        status.addEventListener('change', updateScheduleField);
+        form.addEventListener('submit', function (event) {
+            scheduledAtUtc.value = '';
+            if (status.value !== 'scheduled') return;
+
+            var localDate = new Date(scheduledAt.value);
+            if (!scheduledAt.value || Number.isNaN(localDate.getTime())) {
+                event.preventDefault();
+                scheduledAt.reportValidity();
+                return;
+            }
+            scheduledAtUtc.value = localDate.toISOString().slice(0, 19);
+        });
+        updateScheduleField();
+    })();
+</script>
 </body>
 </html>

@@ -171,7 +171,7 @@ require_once 'public/includes/asset-helpers.php';
       </div>
       <?php
       $result = ($conn instanceof mysqli && !$conn->connect_error)
-          ? $conn->query("SELECT * FROM issues WHERE status = 'published' ORDER BY published_at DESC LIMIT 5")
+          ? $conn->query("SELECT * FROM issues WHERE status = 'published' AND published_at <= NOW() ORDER BY published_at DESC LIMIT 5")
           : false;
       if ($result && $result->num_rows > 0) {
         while ($article = $result->fetch_assoc()) {
@@ -430,7 +430,7 @@ require_once 'public/includes/asset-helpers.php';
         <div class="articles-grid">
           <?php
           $art_r = ($conn instanceof mysqli && !$conn->connect_error)
-              ? $conn->query("SELECT * FROM issues WHERE status='published' ORDER BY published_at DESC")
+              ? $conn->query("SELECT * FROM issues WHERE status='published' AND published_at <= NOW() ORDER BY published_at DESC")
               : false;
           if ($art_r && $art_r->num_rows > 0) {
             while ($a = $art_r->fetch_assoc()) {
@@ -451,7 +451,7 @@ require_once 'public/includes/asset-helpers.php';
       <div id="articles-tab-all" class="tab-pane">
         <?php
         $vol_res2 = ($conn instanceof mysqli && !$conn->connect_error)
-            ? $conn->query("SELECT DISTINCT volume, issue, published_at, COUNT(*) as cnt FROM issues WHERE status='published' GROUP BY volume, issue ORDER BY volume DESC, issue ASC")
+            ? $conn->query("SELECT DISTINCT volume, issue, published_at, COUNT(*) as cnt FROM issues WHERE status='published' AND published_at <= NOW() GROUP BY volume, issue ORDER BY volume DESC, issue ASC")
             : false;
         $vols2 = [];
         if ($vol_res2 && $vol_res2->num_rows > 0) {

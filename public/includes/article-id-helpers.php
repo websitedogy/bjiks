@@ -23,7 +23,7 @@ if (!function_exists('bjiks_get_article_sequence_no')) {
         $stmt = $conn->prepare("
             SELECT COUNT(*) AS seq_no
             FROM issues
-            WHERE status IN ('published', 'archived')
+            WHERE (status = 'archived' OR (status = 'published' AND published_at <= NOW()))
               AND CAST(volume AS CHAR) = ?
               AND CAST(issue AS CHAR) = ?
               AND id <= ?
@@ -91,7 +91,7 @@ if (!function_exists('bjiks_resolve_article_by_compact_code')) {
             $stmt = $conn->prepare("
                 SELECT *
                 FROM issues
-                WHERE status IN ('published', 'archived')
+                WHERE (status = 'archived' OR (status = 'published' AND published_at <= NOW()))
                   AND CAST(volume AS CHAR) = ?
                   AND CAST(issue AS CHAR) = ?
                 ORDER BY id ASC

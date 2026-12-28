@@ -45,7 +45,8 @@ try {
         $stmt = $conn->prepare("
             SELECT *
             FROM issues
-            WHERE id = ? AND status IN ('published', 'archived')
+            WHERE id = ?
+              AND (status = 'archived' OR (status = 'published' AND published_at <= NOW()))
             LIMIT 1
         ");
         $dbId = (int) $code;
