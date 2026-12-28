@@ -4,26 +4,32 @@ if (!function_exists('bjiks_ensure_issue_status_schema')) {
     function bjiks_ensure_issue_status_schema(mysqli $conn): void
     {
         $result = $conn->query("SHOW COLUMNS FROM issues LIKE 'status'");
-        if (!$result || $result->num_rows === 0) {
-            return;
+        if (!$result) {
+            throw new RuntimeException('Could not inspect the issues status schema: ' . $conn->error);
+        }
+        if ($result->num_rows === 0) {
+            throw new RuntimeException('The issues table has no status column.');
         }
 
         $column = $result->fetch_assoc();
         $type = strtolower((string) ($column['Type'] ?? ''));
         if (str_starts_with($type, 'enum') && str_contains($type, "'scheduled'") === false) {
-            $conn->query("ALTER TABLE issues MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'draft'");
+            if (!$conn->query("ALTER TABLE issues MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'draft'")) {
+                throw new RuntimeException('Could not extend the issues status column: ' . $conn->error);
+            }
             return;
         }
 
         if (str_starts_with($type, 'enum')) {
-            $conn->query("ALTER TABLE issues MODIFY COLUMN status ENUM('draft','published','scheduled','archived') NOT NULL DEFAULT 'draft'");
             return;
         }
 
         if (str_starts_with($type, 'varchar')) {
             $match = preg_match('/varchar\((\d+)\)/i', $type, $matches);
             if ($match && (int) $matches[1] < 20) {
-                $conn->query("ALTER TABLE issues MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'draft'");
+                if (!$conn->query("ALTER TABLE issues MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'draft'")) {
+                    throw new RuntimeException('Could not widen the issues status column: ' . $conn->error);
+                }
             }
         }
     }

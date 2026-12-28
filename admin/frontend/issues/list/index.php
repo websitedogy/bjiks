@@ -104,7 +104,7 @@ function bjiks_issue_publication_values(mysqli $conn, string $requested_status, 
             throw new InvalidArgumentException('Scheduled publication time must be in the future.');
         }
 
-        return ['status' => 'published', 'published_at' => $published_at, 'scheduled' => true];
+        return ['status' => 'scheduled', 'published_at' => $published_at, 'scheduled' => true];
     }
 
     $now_result = $conn->query("SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s') AS db_now");
@@ -128,7 +128,10 @@ function bjiks_issue_publication_values(mysqli $conn, string $requested_status, 
     }
 
     $archive_date = $existing_published_at;
-    if ($archive_date === null || ($existing_status === 'published' && $archive_date > $db_now)) {
+    if (
+        $archive_date === null
+        || (in_array($existing_status, ['published', 'scheduled'], true) && $archive_date > $db_now)
+    ) {
         $archive_date = $db_now;
     }
 
@@ -341,7 +344,7 @@ function handleToggleStatus($issue_id) {
         $stmt->execute([$issue_id]);
         $issue = $stmt->get_result()->fetch_assoc();
         if ($issue) {
-            $new_status  = ($issue['status'] === 'published') ? 'draft' : 'published';
+            $new_status  = in_array($issue['status'], ['published', 'scheduled'], true) ? 'draft' : 'published';
             $stmt = $conn->prepare("UPDATE issues SET status=?,published_at=IF(?='published', NOW(), NULL) WHERE id=?");
             $stmt->execute([$new_status, $new_status, $issue_id]);
             if ($new_status === 'published') {
@@ -388,7 +391,7 @@ $current_issue = null;
 if ($action === 'edit' && $issue_id) {
     try {
         $stmt = $conn->prepare("
-            SELECT *, (status = 'published' AND published_at > NOW()) AS is_scheduled,
+            SELECT *, (status = 'scheduled' OR (status = 'published' AND published_at > NOW())) AS is_scheduled,
                    UNIX_TIMESTAMP(published_at) AS scheduled_timestamp
             FROM issues WHERE id=?
         ");
@@ -417,7 +420,7 @@ $issues = [];
 try {
     $stmt = $conn->prepare("
         SELECT id,title,slug,excerpt,status,view_count,created_at,updated_at,published_at,
-               (status = 'published' AND published_at > NOW()) AS is_scheduled,
+               (status = 'scheduled' OR (status = 'published' AND published_at > NOW())) AS is_scheduled,
                author_name,volume,issue,pdf_file,data
         FROM issues ORDER BY created_at DESC LIMIT ? OFFSET ?
     ");

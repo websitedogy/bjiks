@@ -82,7 +82,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($published_at === '' || (int) ($schedule_check['is_future'] ?? 0) !== 1) {
                 throw new InvalidArgumentException('Scheduled publication time must be in the future.');
             }
-            $status = 'published';
+            $status = 'scheduled';
         } elseif ($requested_status === 'published') {
             $status = 'published';
             $now_result = $conn->query("SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s') AS db_now");
@@ -104,7 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute();
         $stmt->close();
 
-        if ($status === 'published' && $requested_status !== 'scheduled') {
+        if ($status === 'published') {
             bjiks_sync_archived_issues($conn);
         }
 
@@ -599,8 +599,8 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                             <i class="fas fa-external-link-alt"></i> Live Preview
                         </button>
                         <select id="builderPublicationStatus" name="status" class="builder-publication-dropdown" aria-label="Publish action">
-                            <option value="published" <?php echo $issue['status'] !== 'published' || strtotime((string) $issue['published_at']) <= time() ? 'selected' : ''; ?>>Publish</option>
-                            <option value="scheduled" <?php echo $issue['status'] === 'published' && strtotime((string) $issue['published_at']) > time() ? 'selected' : ''; ?>>Schedule</option>
+                            <option value="published" <?php echo $issue['status'] !== 'scheduled' && !($issue['status'] === 'published' && strtotime((string) $issue['published_at']) > time()) ? 'selected' : ''; ?>>Publish</option>
+                            <option value="scheduled" <?php echo $issue['status'] === 'scheduled' || ($issue['status'] === 'published' && strtotime((string) $issue['published_at']) > time()) ? 'selected' : ''; ?>>Schedule</option>
                         </select>
                         <input type="hidden" name="scheduled_at_utc" id="builderScheduledAtUtc">
                     </div>
