@@ -45,6 +45,19 @@
             .replace(/"/g, '&quot;');
     }
 
+    function svgSizeStyle(widthValue, heightValue) {
+        const width = String(widthValue || '').trim();
+        const height = String(heightValue || '').trim();
+        const isValidDimension = function (value) {
+            return !value || (/^\d+(?:\.\d+)?$/.test(value) && Number(value) > 0 && Number(value) <= 5000);
+        };
+        if (!isValidDimension(width) || !isValidDimension(height)) return null;
+
+        return 'max-width:100%;' +
+            (width ? 'width:' + Number(width) + 'px;' : '') +
+            (height ? 'height:' + Number(height) + 'px;' : 'height:auto;');
+    }
+
     function normalizeSectionNode(section) {
         const node = Object.assign({}, section || {});
         node.heading = String(node.heading || '');
@@ -325,6 +338,18 @@
                                             placeholder: 'Figure 1: Research & Community Resilience Flowchart',
                                         },
                                         {
+                                            type: 'input',
+                                            name: 'width',
+                                            label: 'Width (px, optional)',
+                                            placeholder: 'Auto',
+                                        },
+                                        {
+                                            type: 'input',
+                                            name: 'height',
+                                            label: 'Height (px, optional)',
+                                            placeholder: 'Auto',
+                                        },
+                                        {
                                             type: 'textarea',
                                             name: 'steps',
                                             label: 'Steps (one per line: Title | Subtitle)',
@@ -342,6 +367,14 @@
                                 ],
                                 onSubmit: function (api) {
                                     const d = api.getData();
+                                    const sizeStyle = svgSizeStyle(d.width, d.height);
+                                    if (sizeStyle === null) {
+                                        editor.notificationManager.open({
+                                            text: 'Width and height must be positive numbers up to 5000 pixels.',
+                                            type: 'error',
+                                        });
+                                        return;
+                                    }
                                     const lines = String(d.steps || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
                                     if (!lines.length) { api.close(); return; }
                                     const boxW = 155, boxH = 66, gap = 26, padX = 12, padY = 14;
@@ -369,7 +402,7 @@
                                         }
                                     });
                                     const capHtml = d.caption && d.caption.trim() ? '<figcaption>' + esc(d.caption.trim()) + '</figcaption>' : '';
-                                    editor.insertContent('<figure><svg viewBox="0 0 ' + totalW + ' ' + totalH + '" style="max-width:100%;height:auto;" xmlns="http://www.w3.org/2000/svg">' + svgInner + '</svg>' + capHtml + '</figure><p></p>');
+                                    editor.insertContent('<figure><svg viewBox="0 0 ' + totalW + ' ' + totalH + '" style="' + sizeStyle + '" xmlns="http://www.w3.org/2000/svg">' + svgInner + '</svg>' + capHtml + '</figure><p></p>');
                                     api.close();
                                 }
                             });
@@ -390,6 +423,18 @@
                                             name: 'caption',
                                             label: 'Figure Caption',
                                             placeholder: 'Figure 2: Sectoral Participation & Adaptive Capacity Index (%)',
+                                        },
+                                        {
+                                            type: 'input',
+                                            name: 'width',
+                                            label: 'Width (px, optional)',
+                                            placeholder: 'Auto',
+                                        },
+                                        {
+                                            type: 'input',
+                                            name: 'height',
+                                            label: 'Height (px, optional)',
+                                            placeholder: 'Auto',
                                         },
                                         {
                                             type: 'input',
@@ -416,6 +461,14 @@
                                 ],
                                 onSubmit: function (api) {
                                     const d = api.getData();
+                                    const sizeStyle = svgSizeStyle(d.width, d.height);
+                                    if (sizeStyle === null) {
+                                        editor.notificationManager.open({
+                                            text: 'Width and height must be positive numbers up to 5000 pixels.',
+                                            type: 'error',
+                                        });
+                                        return;
+                                    }
                                     const rows = String(d.bars || '').split(/\r?\n/).map(function (l) {
                                         const parts = l.split('|');
                                         const label = (parts[0] || '').trim();
@@ -440,7 +493,7 @@
                                         svgInner += '<text x="' + (x + barW / 2) + '" y="' + (padT + chartH + 18) + '" text-anchor="middle" fill="#2c3e50" font-family="Montserrat, sans-serif" font-size="10.5">' + esc(r.label) + '</text>';
                                     });
                                     const capHtml = d.caption && d.caption.trim() ? '<figcaption>' + esc(d.caption.trim()) + '</figcaption>' : '';
-                                    editor.insertContent('<figure><svg viewBox="0 0 ' + totalW + ' ' + totalH + '" style="max-width:100%;height:auto;" xmlns="http://www.w3.org/2000/svg">' + svgInner + '</svg>' + capHtml + '</figure><p></p>');
+                                    editor.insertContent('<figure><svg viewBox="0 0 ' + totalW + ' ' + totalH + '" style="' + sizeStyle + '" xmlns="http://www.w3.org/2000/svg">' + svgInner + '</svg>' + capHtml + '</figure><p></p>');
                                     api.close();
                                 }
                             });
