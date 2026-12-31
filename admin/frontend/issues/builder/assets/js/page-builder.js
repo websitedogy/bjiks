@@ -1239,7 +1239,7 @@
 
 <header>
     <div class="logo-box" style="display: flex; align-items: center; gap: 20px;">
-        <img src="public/assets/images/logo.jpeg" alt="RASA Logo" style="height: 100px; width: auto;">
+        <img src="${esc(pageImageUrl({ path: 'public/assets/images/logo.jpeg' }))}" alt="RASA Logo" style="height: 100px; width: auto;">
         <div style="font-family: 'Montserrat', sans-serif; font-weight: 700; font-size:44px; color: #a37c33; letter-spacing: 4px; text-transform: uppercase;">RASA</div>
     </div>
     <div class="journal-box">

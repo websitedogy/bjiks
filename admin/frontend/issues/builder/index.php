@@ -691,6 +691,6 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
         };
     </script>
     <script src="./assets/vendor/tinymce/tinymce.min.js"></script>
-    <script src="./assets/js/page-builder.js?v=20261231-7"></script>
+    <script src="./assets/js/page-builder.js?v=20261231-8"></script>
 </body>
 </html>
