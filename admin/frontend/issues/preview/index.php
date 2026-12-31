@@ -6,6 +6,7 @@
 
 require_once __DIR__ . '/../../../includes/db.php';
 require_once __DIR__ . '/../../../includes/page-content-helpers.php';
+require_once dirname(__DIR__, 4) . '/public/includes/article-metrics-helpers.php';
 
 // Get issue ID from URL
 $issue_id = $_GET['issue_id'] ?? null;
@@ -23,7 +24,12 @@ if (!$issue_id) {
 // Get issue data
 $issue = null;
 try {
-    $stmt = $conn->prepare("SELECT id, title, page_content FROM issues WHERE id = ?");
+    $stmt = $conn->prepare("
+        SELECT id, title, page_content,
+               (status = 'archived' OR (status = 'published' AND published_at <= NOW())) AS is_public
+        FROM issues
+        WHERE id = ?
+    ");
     $stmt->execute([$issue_id]);
     $result = $stmt->get_result();
     $issue = $result->fetch_assoc();
@@ -74,5 +80,9 @@ if (empty($page_content) || trim($page_content) === '') {
 }
 
 // Output the HTML content directly
-echo bjiks_inject_page_content_base($page_content);
+$page_content = bjiks_inject_page_content_base($page_content);
+if (!empty($issue['is_public'])) {
+    $page_content = bjiks_inject_article_metrics($page_content, (int) $issue['id']);
+}
+echo $page_content;
 ?>

@@ -1271,7 +1271,7 @@ ${d.corresponding_email ? `        <div class="side-item">\n            <span cl
 ${dateItems}
 
         <div class="download-box">
-${d.pdf_url ? `            <a href="${esc(d.pdf_url)}" class="btn-download" onclick="window.registerBJIKSDownload()" download>
+${d.pdf_url ? `            <a href="${esc(d.pdf_url)}" class="btn-download" download>
                 <svg style="width:20px; height:20px;" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z"/>
                 </svg>
@@ -1299,14 +1299,14 @@ ${d.pdf_url ? `            <a href="${esc(d.pdf_url)}" class="btn-download" oncl
                     <div style="flex: 1; min-width: 100px; padding: 5px; border-left: 1px solid rgba(166, 126, 51, 0.4);">
                         <span style="display: block; font-size: 10px; font-weight: 700; color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 0.5px;">Citations</span>
                         <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; margin-top: 6px;">
-                            <span id="citation-count-${esc(code)}" style="font-size: 20px; font-weight: 700; color: var(--rasa-navy); line-height: 1;">0</span>
+                            <span id="citation-count-${esc(code)}" style="font-size: 20px; font-weight: 700; color: var(--rasa-navy); line-height: 1;">—</span>
                             <span style="font-size: 8px; font-weight: 700; background-color: var(--rasa-gold); color: var(--rasa-navy); padding: 2px 4px; border-radius: 2px; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px;">Crossref</span>
                         </div>
                     </div>
                     <div style="flex: 1; min-width: 100px; padding: 5px; border-left: 1px solid rgba(166, 126, 51, 0.4);">
                         <span style="display: block; font-size: 10px; font-weight: 700; color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 0.5px;">Citations</span>
                         <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; margin-top: 6px;">
-                            <span id="gs-citation-count-${esc(code)}" style="font-size: 20px; font-weight: 700; color: var(--rasa-navy); line-height: 1;">0</span>
+                            <span id="gs-citation-count-${esc(code)}" style="font-size: 20px; font-weight: 700; color: var(--rasa-navy); line-height: 1;">—</span>
                             <span style="font-size: 8px; font-weight: 700; background-color: #4285F4; color: white; padding: 2px 4px; border-radius: 2px; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px;">G-Scholar</span>
                         </div>
                     </div>
@@ -1331,23 +1331,6 @@ ${d.pdf_url ? `            <a href="${esc(d.pdf_url)}" class="btn-download" oncl
         <script>
             (function() {
                 const doiString = ${JSON.stringify(d.doi || '')};
-                const storageBase = "bjiks_metrics_${esc(code)}";
-                function processLocalMetrics() {
-                    let activeViews = localStorage.getItem(storageBase + '_views') || (Math.floor(Math.random() * 40) + 85);
-                    let activeDownloads = localStorage.getItem(storageBase + '_downloads') || Math.floor(parseInt(activeViews) * 0.38);
-                    activeViews = parseInt(activeViews) + 1;
-                    localStorage.setItem(storageBase + '_views', activeViews);
-                    var vEl = document.getElementById('view-count-${esc(code)}');
-                    var dEl = document.getElementById('download-count-${esc(code)}');
-                    if (vEl) vEl.innerText = Number(activeViews).toLocaleString();
-                    if (dEl) dEl.innerText = Number(activeDownloads).toLocaleString();
-                }
-                window.registerBJIKSDownload = function() {
-                    let activeDownloads = parseInt(localStorage.getItem(storageBase + '_downloads') || 30) + 1;
-                    localStorage.setItem(storageBase + '_downloads', activeDownloads);
-                    var dEl = document.getElementById('download-count-${esc(code)}');
-                    if (dEl) dEl.innerText = Number(activeDownloads).toLocaleString();
-                };
                 async function fetchCrossrefCitations() {
                     if (!doiString) return;
                     try {
@@ -1355,16 +1338,11 @@ ${d.pdf_url ? `            <a href="${esc(d.pdf_url)}" class="btn-download" oncl
                         if (res.ok) {
                             const payload = await res.json();
                             var cEl = document.getElementById('citation-count-${esc(code)}');
-                            if (cEl) cEl.innerText = payload.message['is-referenced-by-count'] || 0;
+                            if (cEl) cEl.innerText = Number(payload.message['is-referenced-by-count'] || 0).toLocaleString();
                         }
                     } catch (e) {}
                 }
-                if (document.readyState === 'loading') {
-                    document.addEventListener('DOMContentLoaded', function() { processLocalMetrics(); fetchCrossrefCitations(); });
-                } else {
-                    processLocalMetrics();
-                    fetchCrossrefCitations();
-                }
+                fetchCrossrefCitations();
 
                 // Ensure #citation links scroll smoothly on the current article page even when <base href> is injected
                 document.addEventListener('click', function (e) {

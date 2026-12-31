@@ -11,6 +11,7 @@ require_once __DIR__ . '/auth/database/db.php';
 require_once __DIR__ . '/public/includes/seo-helpers.php';
 require_once __DIR__ . '/public/includes/article-id-helpers.php';
 require_once __DIR__ . '/public/includes/page-content-helpers.php';
+require_once __DIR__ . '/public/includes/article-metrics-helpers.php';
 require_once __DIR__ . '/public/includes/url-helpers.php';
 
 if (!($conn instanceof mysqli) || $conn->connect_error) {
@@ -110,9 +111,19 @@ if (trim($page_content) === '') {
     exit;
 }
 
+try {
+    $viewStmt = $conn->prepare('UPDATE issues SET view_count = COALESCE(view_count, 0) + 1 WHERE id = ?');
+    $viewIssueId = (int) $article['id'];
+    $viewStmt->bind_param('i', $viewIssueId);
+    $viewStmt->execute();
+    $viewStmt->close();
+} catch (Throwable $e) {
+    error_log('Unable to increment article view count: ' . $e->getMessage());
+}
+
 $seo = bjiks_issue_to_seo($article);
 $seo['og_type'] = 'article';
 $seo['canonical_url'] = bjiks_normalize_public_url('article-view.php?' . $canonicalCode);
 $page_content = bjiks_inject_seo_into_html($page_content, $seo);
 $page_content = bjiks_inject_page_content_base($page_content);
-echo $page_content;
+echo bjiks_inject_article_metrics($page_content, (int) $article['id']);
