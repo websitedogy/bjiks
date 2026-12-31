@@ -59,10 +59,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $published_at = $existing_published_at;
 
         if ($save_action === 'save_changes') {
-            if (!in_array($existing_status, ['scheduled', 'published', 'archived'], true)) {
+            if ($existing_status === 'draft') {
+                $status = 'draft';
+                $published_at = null;
+            } elseif (in_array($existing_status, ['scheduled', 'published', 'archived'], true)) {
+                $status = $existing_status;
+            } else {
                 throw new InvalidArgumentException('This article is not available for content-only saving.');
             }
-            $status = $existing_status;
         } elseif ($save_action === 'reschedule' || $requested_status === 'scheduled') {
             $scheduled_input = trim((string) ($_POST['scheduled_at_utc'] ?? ''));
             $scheduled_at = DateTime::createFromFormat('!Y-m-d\TH:i:s', $scheduled_input, new DateTimeZone('UTC'));
@@ -234,6 +238,8 @@ $defaults = [
     'funding_statement' => 'This research received no specific grant or financial assistance from any funding agency in the public, commercial, or not-for-profit sectors. The study was conducted as an independent scholarly endeavor.',
     'acknowledgement' => '',
     'authors_contribution' => '',
+    'ai_declaration' => '',
+    'ethical_statement' => '',
     'references_mode' => 'rich',
     'references_rich' => '',
     'references_lines' => '',
@@ -560,6 +566,16 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                                 <textarea id="f-contribution" class="form-control" rows="3"></textarea>
                             </div>
                         </div>
+                        <div class="grid-2">
+                            <div class="form-group">
+                                <label for="f-ai-declaration">AI Declaration (optional)</label>
+                                <textarea id="f-ai-declaration" class="form-control" rows="3"></textarea>
+                            </div>
+                            <div class="form-group">
+                                <label for="f-ethical-statement">Ethical Statement (optional)</label>
+                                <textarea id="f-ethical-statement" class="form-control" rows="3"></textarea>
+                            </div>
+                        </div>
 
                         <div class="sub-block">
                             <div class="sub-block-header">
@@ -618,16 +634,16 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                         <button type="button" class="btn btn-info" onclick="openPreview()">
                             <i class="fas fa-external-link-alt"></i> Live Preview
                         </button>
+                        <input type="hidden" name="save_action" id="builderSaveAction" value="save_changes">
+                        <button type="submit" class="btn btn-success" id="builderManualSaveButton">
+                            <i class="fas fa-save"></i> Save Changes
+                        </button>
                         <?php if ($is_draft_article): ?>
                             <select id="builderPublicationStatus" name="status" class="builder-publication-dropdown" aria-label="Publish action">
                                 <option value="published" selected>Publish Now</option>
                                 <option value="scheduled">Schedule</option>
                             </select>
                         <?php else: ?>
-                            <input type="hidden" name="save_action" id="builderSaveAction" value="save_changes">
-                            <button type="submit" class="btn btn-success">
-                                <i class="fas fa-save"></i> Save Changes
-                            </button>
                             <?php if ($issue_status === 'scheduled' || $issue_status === 'published'): ?>
                                 <button type="button" class="btn btn-secondary" id="builderRescheduleButton">
                                     <i class="fas fa-calendar-alt"></i> Reschedule
@@ -675,6 +691,6 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
         };
     </script>
     <script src="./assets/vendor/tinymce/tinymce.min.js"></script>
-    <script src="./assets/js/page-builder.js?v=20261231-6"></script>
+    <script src="./assets/js/page-builder.js?v=20261231-7"></script>
 </body>
 </html>

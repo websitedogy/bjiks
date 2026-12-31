@@ -622,6 +622,8 @@
         setVal('f-funding', init.funding_statement);
         setVal('f-acknowledgement', init.acknowledgement);
         setVal('f-contribution', init.authors_contribution);
+        setVal('f-ai-declaration', init.ai_declaration);
+        setVal('f-ethical-statement', init.ethical_statement);
         setVal('f-references-lines', init.references_lines);
         setVal('f-references-html', init.references_html);
         setVal('f-apa', init.apa_citation);
@@ -916,6 +918,8 @@
             funding_statement: val('f-funding'),
             acknowledgement: val('f-acknowledgement'),
             authors_contribution: val('f-contribution'),
+            ai_declaration: val('f-ai-declaration'),
+            ethical_statement: val('f-ethical-statement'),
             references_mode: state.references_mode,
             references_rich: referencesRte ? referencesRte.getHtml() : '',
             references_lines: document.getElementById('f-references-lines').value,
@@ -1055,6 +1059,8 @@
             ['Funding Statement', d.funding_statement],
             ['Acknowledgement', d.acknowledgement],
             ['Authors\u2019 Contribution', d.authors_contribution],
+            ['AI Declaration', d.ai_declaration],
+            ['Ethical Statement', d.ethical_statement],
         ].filter(function (pair) { return pair[1].trim() !== ''; })
             .map(function (pair) {
                 return '        <section id="' + esc(slugify(pair[0])) + '">\n' +
@@ -1530,6 +1536,15 @@ ${referencesSection}
         });
         form.addEventListener('submit', function (event) {
             if (event.defaultPrevented || form.dataset.autosaveResubmit === 'true') return;
+            if (event.submitter && event.submitter.id === 'builderManualSaveButton') {
+                event.preventDefault();
+                flushBuilderAutosave().catch(function (error) {
+                    console.error('Autosave failed before manual save; submitting the manual save instead:', error);
+                }).then(function () {
+                    form.submit();
+                });
+                return;
+            }
             event.preventDefault();
             const submitter = event.submitter;
             flushBuilderAutosave().then(function () {
@@ -1634,6 +1649,7 @@ ${referencesSection}
 
         if (status) {
             status.addEventListener('change', function () {
+                if (saveAction) saveAction.value = '';
                 if (status.value === 'scheduled') {
                     openScheduleModal(false);
                 } else {
