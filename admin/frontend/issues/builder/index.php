@@ -429,8 +429,15 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                                 <input type="email" id="f-corresponding-email" class="form-control" placeholder="author@example.com">
                             </div>
                             <div class="form-group">
-                                <label for="f-pdf-url">Full PDF URL / Path</label>
-                                <input type="text" id="f-pdf-url" class="form-control" placeholder="uploads/pdfs/issue_xxx.pdf">
+                                <label for="builderPdfInput">Full Article PDF</label>
+                                <div class="upload-inline">
+                                    <input type="file" id="builderPdfInput" accept="application/pdf,.pdf">
+                                    <button type="button" class="btn btn-sm btn-primary" id="builderPdfUploadBtn">
+                                        <i class="fas fa-upload"></i> Upload PDF
+                                    </button>
+                                </div>
+                                <input type="hidden" id="f-pdf-url">
+                                <div id="builderPdfStatus" class="upload-status" role="status" aria-live="polite"></div>
                             </div>
                         </div>
 
@@ -660,6 +667,7 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
         window.BJIKS_PAGE_BUILDER = {
             issueId: <?php echo (int) $issue_id; ?>,
             uploadUrl: <?php echo json_encode($upload_url); ?>,
+            pdfUploadUrl: <?php echo json_encode('../../../backend/issues/upload-pdf.php'); ?>,
             autosaveUrl: <?php echo json_encode('../../../backend/issues/autosave-builder.php'); ?>,
             previewUrl: <?php echo json_encode($preview_url); ?>,
             webBasePath: <?php echo json_encode(bjiks_web_base_path()); ?>,
@@ -667,6 +675,6 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
         };
     </script>
     <script src="./assets/vendor/tinymce/tinymce.min.js"></script>
-    <script src="./assets/js/page-builder.js?v=20261231-3"></script>
+    <script src="./assets/js/page-builder.js?v=20261231-6"></script>
 </body>
 </html>

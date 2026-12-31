@@ -2,6 +2,7 @@
     const cfg = window.BJIKS_PAGE_BUILDER || {};
     const ISSUE_ID = Number(cfg.issueId || 0);
     const UPLOAD_URL = cfg.uploadUrl || '';
+    const PDF_UPLOAD_URL = cfg.pdfUploadUrl || '';
     const AUTOSAVE_URL = cfg.autosaveUrl || '';
     const PREVIEW_URL = cfg.previewUrl || '';
     const WEB_BASE_PATH = String(cfg.webBasePath || '').replace(/\/+$/, '');
@@ -324,7 +325,7 @@
                 toolbar:
                     'undo redo | blocks fontsize | bold italic underline strikethrough | ' +
                     'forecolor backcolor | alignleft aligncenter alignright alignjustify | ' +
-                    'bullist numlist outdent indent | link citation image table flowchart bargraph blockquote charmap | ' +
+                    'bullist numlist outdent indent | link citation image table customtable flowchart bargraph blockquote charmap | ' +
                     'removeformat code fullscreen',
                 content_style:
                     "body { font-family: 'Libre Baskerville', Georgia, serif; font-size: 14px; line-height: 1.6; color: #2c3e50; } " +
@@ -361,6 +362,13 @@
                     });
                 },
                 setup: function (editor) {
+                    editor.ui.registry.addButton('customtable', {
+                        text: 'Custom Table',
+                        tooltip: 'Insert a table with custom rows and columns',
+                        onAction: function () {
+                            editor.execCommand('mceInsertTableDialog');
+                        }
+                    });
                     editor.on('PastePostProcess', function (event) {
                         normalizeRichLinkStyles(event.node);
                     });
@@ -923,6 +931,21 @@
         const doiUrl = d.doi ? 'https://doi.org/' + d.doi : '#';
         const plainAbstract = stripTags(d.abstract);
 
+        function getAuthorDisplayName(author) {
+            const givenName = String(author.name || '').trim();
+            const familyName = String(author.citation_name || '').trim();
+            const givenParts = givenName.toLowerCase().split(/\s+/).filter(Boolean);
+            const familyParts = familyName.toLowerCase().split(/\s+/).filter(Boolean);
+            const alreadyIncludesFamily = familyParts.length > 0
+                && familyParts.length <= givenParts.length
+                && familyParts.every(function (part, index) {
+                    return part === givenParts[givenParts.length - familyParts.length + index];
+                });
+            return familyName && !alreadyIncludesFamily
+                ? [givenName, familyName].filter(Boolean).join(' ')
+                : givenName || familyName;
+        }
+
         const metaAuthors = d.authors
             .filter(function (a) { return a.name.trim() !== ''; })
             .map(function (a) {
@@ -932,13 +955,14 @@
             .join('\n    ');
 
         const bannerAuthors = d.authors
-            .filter(function (a) { return a.name.trim() !== ''; })
+            .filter(function (a) { return getAuthorDisplayName(a) !== ''; })
             .map(function (a) {
+                const displayName = getAuthorDisplayName(a);
                 const orcidHref = a.orcid_url.trim()
                     ? a.orcid_url.trim()
-                    : 'https://orcid.org/orcid-search/search?searchQuery=' + encodeURIComponent(a.name.trim());
+                    : 'https://orcid.org/orcid-search/search?searchQuery=' + encodeURIComponent(displayName);
                 const supHtml = a.sup.trim() ? '<sup>' + esc(a.sup.trim()) + '</sup>' : '';
-                return '<a href="' + esc(orcidHref) + '" target="_blank" class="author-name">' + esc(a.name.trim()) + supHtml + '</a>\n' +
+                return '<a href="' + esc(orcidHref) + '" target="_blank" class="author-name">' + esc(displayName) + supHtml + '</a>\n' +
                     '            <a href="' + esc(orcidHref) + '" target="_blank">\n' +
                     '                <img src="https://orcid.org/assets/vectors/orcid.logo.icon.svg" class="orcid-icon" alt="ORCID icon">\n' +
                     '            </a>';
@@ -1483,7 +1507,12 @@ ${referencesSection}
         form.addEventListener('change', scheduleBuilderAutosave);
         form.addEventListener('click', function (event) {
             const button = event.target.closest('button');
-            if (button && button.type !== 'submit' && button.id !== 'builderImageUploadBtn') {
+            if (
+                button
+                && button.type !== 'submit'
+                && button.id !== 'builderImageUploadBtn'
+                && button.id !== 'builderPdfUploadBtn'
+            ) {
                 scheduleBuilderAutosave();
             }
 
@@ -1652,6 +1681,34 @@ ${referencesSection}
         el.className = 'upload-status' + (type ? ' ' + type : '');
     }
 
+    function pdfHref(path) {
+        const value = String(path || '').trim();
+        if (/^https?:\/\//i.test(value)) return value;
+        return pageImageUrl({ path: value });
+    }
+
+    function setPdfUploadStatus(message, type) {
+        const status = document.getElementById('builderPdfStatus');
+        if (!status) return;
+        status.textContent = '';
+        status.className = 'upload-status' + (type ? ' ' + type : '');
+        if (message) {
+            const label = document.createElement('span');
+            label.textContent = message;
+            status.appendChild(label);
+        }
+
+        const path = val('f-pdf-url');
+        if (path) {
+            const link = document.createElement('a');
+            link.href = pdfHref(path);
+            link.target = '_blank';
+            link.rel = 'noopener';
+            link.textContent = path.split(/[\\/]/).pop();
+            status.appendChild(link);
+        }
+    }
+
     async function loadImages() {
         if (!UPLOAD_URL) return;
         try {
@@ -1708,6 +1765,48 @@ ${referencesSection}
         });
     }
 
+    const pdfUploadBtn = document.getElementById('builderPdfUploadBtn');
+    if (pdfUploadBtn) {
+        pdfUploadBtn.addEventListener('click', async function () {
+            const input = document.getElementById('builderPdfInput');
+            if (!input.files || !input.files[0]) {
+                setPdfUploadStatus('Choose a PDF file first. ', 'error');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('issue_id', String(ISSUE_ID));
+            formData.append('pdf_file', input.files[0]);
+            pdfUploadBtn.disabled = true;
+            setPdfUploadStatus('Uploading PDF...', '');
+            try {
+                const response = await fetch(PDF_UPLOAD_URL, {
+                    method: 'POST',
+                    body: formData,
+                });
+                let result;
+                try {
+                    result = await response.json();
+                } catch (_error) {
+                    throw new Error('PDF upload returned an unreadable response.');
+                }
+                if (!response.ok || !result.ok) {
+                    throw new Error(result.error || 'Could not upload the PDF.');
+                }
+
+                setVal('f-pdf-url', result.pdf_url);
+                input.value = '';
+                setPdfUploadStatus('PDF uploaded: ', 'success');
+                scheduleBuilderAutosave();
+            } catch (error) {
+                setPdfUploadStatus(error.message || 'PDF upload failed. Please try again. ', 'error');
+                console.error('PDF upload failed:', error);
+            } finally {
+                pdfUploadBtn.disabled = false;
+            }
+        });
+    }
+
     // Initialize UI
     populateStaticFields();
     initKeywordEditor();
@@ -1739,5 +1838,9 @@ ${referencesSection}
     setBodyMode(state.body_mode);
     setReferencesMode(state.references_mode);
     initBuilderAutosave();
+    setPdfUploadStatus(
+        val('f-pdf-url') ? 'Current PDF: ' : 'No PDF uploaded yet. ',
+        val('f-pdf-url') ? 'success' : ''
+    );
     loadImages();
 })();
