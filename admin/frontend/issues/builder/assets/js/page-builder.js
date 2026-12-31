@@ -1585,6 +1585,7 @@ ${referencesSection}
         const cancelButton = document.getElementById('scheduleModalCancel');
         const confirmButton = document.getElementById('scheduleModalConfirm');
         const rescheduleButton = document.getElementById('builderRescheduleButton');
+        const publishNowButton = document.getElementById('builderPublishNowButton');
         const saveAction = document.getElementById('builderSaveAction');
         const form = document.getElementById('builderForm');
         if (!modal || !scheduledAt || !scheduledAtUtc || !form) return;
@@ -1640,6 +1641,12 @@ ${referencesSection}
         rescheduleButton && rescheduleButton.addEventListener('click', function () {
             if (saveAction) saveAction.value = 'reschedule';
             openScheduleModal(true);
+        });
+
+        publishNowButton && publishNowButton.addEventListener('click', function () {
+            if (!window.confirm('Publish this scheduled article now?')) return;
+            if (saveAction) saveAction.value = 'publish_now';
+            form.requestSubmit();
         });
 
         closeButton && closeButton.addEventListener('click', closeScheduleModal);

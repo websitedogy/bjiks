@@ -58,7 +58,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $existing_published_at = $issue['published_at'] ?? null;
         $published_at = $existing_published_at;
 
-        if ($save_action === 'save_changes') {
+        if ($save_action === 'publish_now') {
+            $status = 'published';
+            $now_result = $conn->query("SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s') AS db_now");
+            $published_at = (string) ($now_result->fetch_assoc()['db_now'] ?? '');
+            if ($published_at === '') {
+                throw new RuntimeException('Could not determine the publication time.');
+            }
+        } elseif ($save_action === 'save_changes') {
             if ($existing_status === 'draft') {
                 $status = 'draft';
                 $published_at = null;
@@ -118,13 +125,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             bjiks_sync_archived_issues($conn);
         }
 
-        $_SESSION['success'] = $save_action === 'save_changes'
+        $_SESSION['success'] = $save_action === 'publish_now'
+            ? 'Scheduled article published successfully!'
+            : ($save_action === 'save_changes'
             ? 'Article changes saved successfully!'
             : ($save_action === 'reschedule' || $requested_status === 'scheduled'
             ? 'Article page saved and scheduled successfully!'
             : ($requested_status === 'published'
                 ? 'Article page saved and published successfully!'
-                : 'Article page saved as draft successfully!'));
+                : 'Article page saved as draft successfully!')));
         header('Location: ./?issue_id=' . $issue_id);
         exit;
     } catch (Exception $e) {
@@ -645,6 +654,11 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                             </select>
                         <?php else: ?>
                             <?php if ($issue_status === 'scheduled' || $issue_status === 'published'): ?>
+                                <?php if ($issue_status === 'scheduled'): ?>
+                                    <button type="button" class="btn btn-success" id="builderPublishNowButton">
+                                        <i class="fas fa-paper-plane"></i> Publish Now
+                                    </button>
+                                <?php endif; ?>
                                 <button type="button" class="btn btn-secondary" id="builderRescheduleButton">
                                     <i class="fas fa-calendar-alt"></i> Reschedule
                                 </button>
@@ -691,6 +705,6 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
         };
     </script>
     <script src="./assets/vendor/tinymce/tinymce.min.js"></script>
-    <script src="./assets/js/page-builder.js?v=20261231-9"></script>
+    <script src="./assets/js/page-builder.js?v=20270101-1"></script>
 </body>
 </html>
