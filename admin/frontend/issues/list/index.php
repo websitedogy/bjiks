@@ -23,6 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     switch ($action) {
         case 'add':   handleAddIssue();          break;
         case 'edit':  handleEditIssue();          break;
+        case 'new_builder_draft': handleNewBuilderDraft(); break;
         case 'delete':handleDeleteIssue($issue_id); break;
     }
 }
@@ -136,6 +137,79 @@ function bjiks_issue_publication_values(mysqli $conn, string $requested_status, 
     }
 
     return ['status' => 'archived', 'published_at' => $archive_date, 'scheduled' => false];
+}
+
+function handleNewBuilderDraft() {
+    global $conn;
+    try {
+        $title = 'Untitled Draft';
+        $slug = createSlug($title);
+        $excerpt = '';
+        $meta_title = $title;
+        $meta_description = '';
+        $meta_keywords = '';
+        $focus_keyword = '';
+        $secondary_keywords = '';
+        $h1_heading = $title;
+        $canonical_url = '';
+        $og_image = '';
+        $robots_index = 'noindex';
+        $status = 'draft';
+        $author_name = 'Editorial Office';
+        $volume = 1;
+        $issue_number = 1;
+        $published_at = null;
+        $pdf_file = null;
+        $data = date('Y-m-d');
+        $doi_suffix = '';
+
+        $stmt = $conn->prepare("
+            INSERT INTO issues (
+                title, slug, excerpt, meta_title, meta_description, meta_keywords,
+                focus_keyword, secondary_keywords, h1_heading, canonical_url, og_image,
+                robots_index, status, author_name, volume, issue, published_at, pdf_file,
+                data, doi_suffix
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ");
+        if (!$stmt) {
+            throw new RuntimeException($conn->error ?: 'Could not prepare draft creation.');
+        }
+        $stmt->bind_param(
+            'ssssssssssssssiissss',
+            $title,
+            $slug,
+            $excerpt,
+            $meta_title,
+            $meta_description,
+            $meta_keywords,
+            $focus_keyword,
+            $secondary_keywords,
+            $h1_heading,
+            $canonical_url,
+            $og_image,
+            $robots_index,
+            $status,
+            $author_name,
+            $volume,
+            $issue_number,
+            $published_at,
+            $pdf_file,
+            $data,
+            $doi_suffix
+        );
+        if (!$stmt->execute()) {
+            throw new RuntimeException($stmt->error ?: 'Could not create the draft.');
+        }
+        $new_issue_id = $stmt->insert_id;
+        $stmt->close();
+
+        header('Location: ../builder/?issue_id=' . (int) $new_issue_id);
+        exit;
+    } catch (Exception $e) {
+        $_SESSION['error'] = 'Error creating builder draft: ' . $e->getMessage();
+        header('Location: ./');
+        exit;
+    }
 }
 
 /* ── CRUD functions ── */
@@ -468,6 +542,12 @@ try {
                 <a href="?action=new" class="btn btn-primary header-cta">
                     <i class="fas fa-plus"></i> Create New Issue
                 </a>
+                <form method="POST" style="display:inline;">
+                    <input type="hidden" name="action" value="new_builder_draft">
+                    <button type="submit" class="btn btn-gold header-cta">
+                        <i class="fas fa-file-alt"></i> New Builder Draft
+                    </button>
+                </form>
             <?php endif; ?>
         </div>
 

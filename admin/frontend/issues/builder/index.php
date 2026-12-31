@@ -605,6 +605,9 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
                         <i class="fas fa-arrow-left"></i> Back to Issues
                     </a>
                     <div class="save-bar-right">
+                        <span id="builderAutosaveStatus" role="status" aria-live="polite" style="font-size:13px;color:#526174;">
+                            All changes saved
+                        </span>
                         <button type="button" class="btn btn-info" onclick="openPreview()">
                             <i class="fas fa-external-link-alt"></i> Live Preview
                         </button>
@@ -657,12 +660,13 @@ $editor_url = '../editor/?issue_id=' . $issue_id;
         window.BJIKS_PAGE_BUILDER = {
             issueId: <?php echo (int) $issue_id; ?>,
             uploadUrl: <?php echo json_encode($upload_url); ?>,
+            autosaveUrl: <?php echo json_encode('../../../backend/issues/autosave-builder.php'); ?>,
             previewUrl: <?php echo json_encode($preview_url); ?>,
             webBasePath: <?php echo json_encode(bjiks_web_base_path()); ?>,
             initialData: <?php echo json_encode($initial_data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); ?>
         };
     </script>
     <script src="./assets/vendor/tinymce/tinymce.min.js"></script>
-    <script src="./assets/js/page-builder.js?v=20261228-2"></script>
+    <script src="./assets/js/page-builder.js?v=20261231-1"></script>
 </body>
 </html>

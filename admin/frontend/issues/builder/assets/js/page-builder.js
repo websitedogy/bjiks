@@ -2,6 +2,7 @@
     const cfg = window.BJIKS_PAGE_BUILDER || {};
     const ISSUE_ID = Number(cfg.issueId || 0);
     const UPLOAD_URL = cfg.uploadUrl || '';
+    const AUTOSAVE_URL = cfg.autosaveUrl || '';
     const PREVIEW_URL = cfg.previewUrl || '';
     const WEB_BASE_PATH = String(cfg.webBasePath || '').replace(/\/+$/, '');
     const init = cfg.initialData || {};
@@ -21,6 +22,11 @@
     let referencesRte = null;
     let sectionRtes = {};
     let rteCounter = 0;
+    let autosaveReady = false;
+    let autosaveRevision = 0;
+    let autosavedRevision = 0;
+    let autosaveTimer = null;
+    let autosaveQueue = Promise.resolve();
 
     function pageImageUrl(image) {
         if (image && image.url) return String(image.url);
@@ -503,6 +509,7 @@
                         if (typeof options.onChange === 'function') {
                             options.onChange(editor.getContent());
                         }
+                        scheduleBuilderAutosave();
                     });
                 },
             });
@@ -1343,6 +1350,132 @@ ${referencesSection}
 </html>`;
     }
 
+    function setAutosaveStatus(message, isError) {
+        const status = document.getElementById('builderAutosaveStatus');
+        if (!status) return;
+        status.textContent = message;
+        status.style.color = isError ? '#b42318' : '#526174';
+    }
+
+    function buildAutosavePayload() {
+        if (typeof window.tinymce !== 'undefined') {
+            window.tinymce.triggerSave();
+        }
+        const data = collectData();
+        const formData = new FormData();
+        formData.append('issue_id', String(ISSUE_ID));
+        formData.append('title', data.title);
+        formData.append('page_content', buildArticleHtml(data));
+        return formData;
+    }
+
+    function flushBuilderAutosave() {
+        clearTimeout(autosaveTimer);
+        if (!autosaveRevision || autosavedRevision >= autosaveRevision) {
+            return autosaveQueue;
+        }
+
+        const saveTask = autosaveQueue.then(async function () {
+            if (autosavedRevision >= autosaveRevision) return;
+            const revision = autosaveRevision;
+            setAutosaveStatus('Saving changes...', false);
+
+            try {
+                const response = await fetch(AUTOSAVE_URL, {
+                    method: 'POST',
+                    body: buildAutosavePayload(),
+                });
+                let result;
+                try {
+                    result = await response.json();
+                } catch (_error) {
+                    throw new Error('Autosave returned an unreadable response.');
+                }
+                if (!response.ok || !result.ok) {
+                    throw new Error(result.error || 'Could not autosave changes.');
+                }
+
+                autosavedRevision = revision;
+                if (autosavedRevision === autosaveRevision) {
+                    setAutosaveStatus('All changes saved', false);
+                } else {
+                    setAutosaveStatus('Changes pending...', false);
+                    autosaveTimer = setTimeout(flushBuilderAutosave, 250);
+                }
+            } catch (error) {
+                setAutosaveStatus(error.message || 'Autosave failed. Please try again.', true);
+                throw error;
+            }
+        });
+        autosaveQueue = saveTask.catch(function () {});
+        return saveTask;
+    }
+
+    function scheduleBuilderAutosave() {
+        if (!autosaveReady) return;
+        autosaveRevision += 1;
+        setAutosaveStatus('Unsaved changes', false);
+        clearTimeout(autosaveTimer);
+        autosaveTimer = setTimeout(function () {
+            flushBuilderAutosave().catch(function (error) {
+                console.error('Builder autosave failed:', error);
+            });
+        }, 800);
+    }
+
+    function initBuilderAutosave() {
+        const form = document.getElementById('builderForm');
+        if (!form || !AUTOSAVE_URL) return;
+
+        form.addEventListener('input', scheduleBuilderAutosave);
+        form.addEventListener('change', scheduleBuilderAutosave);
+        form.addEventListener('click', function (event) {
+            const button = event.target.closest('button');
+            if (button && button.type !== 'submit' && button.id !== 'builderImageUploadBtn') {
+                scheduleBuilderAutosave();
+            }
+
+            const link = event.target.closest('a');
+            if (link && link.target !== '_blank' && autosaveRevision > autosavedRevision) {
+                event.preventDefault();
+                const destination = link.href;
+                flushBuilderAutosave().then(function () {
+                    window.location.assign(destination);
+                }).catch(function (error) {
+                    console.error('Could not save builder changes before navigating:', error);
+                    setAutosaveStatus('Save failed. Please retry before leaving.', true);
+                });
+            }
+        });
+        form.addEventListener('submit', function (event) {
+            if (event.defaultPrevented || form.dataset.autosaveResubmit === 'true') return;
+            event.preventDefault();
+            const submitter = event.submitter;
+            flushBuilderAutosave().then(function () {
+                form.dataset.autosaveResubmit = 'true';
+                if (submitter && typeof form.requestSubmit === 'function') {
+                    form.requestSubmit(submitter);
+                } else if (typeof form.requestSubmit === 'function') {
+                    form.requestSubmit();
+                } else {
+                    form.submit();
+                }
+                form.dataset.autosaveResubmit = 'false';
+            }).catch(function (error) {
+                console.error('Could not save builder changes before submit:', error);
+                setAutosaveStatus('Save failed. Please retry before publishing.', true);
+            });
+        });
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'hidden' && autosaveRevision > autosavedRevision) {
+                flushBuilderAutosave().catch(function (error) {
+                    console.error('Builder autosave failed while leaving the page:', error);
+                });
+            }
+        });
+        autosaveReady = true;
+    }
+
     window.prepBuilderSave = function () {
         if (typeof window.tinymce !== 'undefined') {
             window.tinymce.triggerSave();
@@ -1552,5 +1685,6 @@ ${referencesSection}
     renderSections();
     setBodyMode(state.body_mode);
     setReferencesMode(state.references_mode);
+    initBuilderAutosave();
     loadImages();
 })();
