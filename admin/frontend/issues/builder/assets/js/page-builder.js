@@ -268,6 +268,15 @@
         });
     }
 
+    function normalizeRichLinkStyles(root) {
+        root.querySelectorAll('a').forEach(function (anchor) {
+            anchor.style.removeProperty('color');
+            anchor.querySelectorAll('[style]').forEach(function (child) {
+                child.style.removeProperty('color');
+            });
+        });
+    }
+
     /**
      * Self-hosted TinyMCE Rich Text Editor with full formatting, tables, lists, links, images & code view
      */
@@ -276,11 +285,13 @@
         const minHeight = options.minHeight || 260;
         const editorId = 'bjiks-rte-' + (++rteCounter);
         let initialHtml = normalizePageImageUrls(ensureHtml(options.initialHtml || ''));
+        const richContentContainer = document.createElement('div');
+        richContentContainer.innerHTML = initialHtml;
+        normalizeRichLinkStyles(richContentContainer);
+        initialHtml = richContentContainer.innerHTML;
         if (options.compactParagraphs) {
-            const referenceContainer = document.createElement('div');
-            referenceContainer.innerHTML = initialHtml;
-            normalizeReferenceSpacing(referenceContainer, true, false);
-            initialHtml = referenceContainer.innerHTML;
+            normalizeReferenceSpacing(richContentContainer, true, false);
+            initialHtml = richContentContainer.innerHTML;
         }
 
         hostEl.innerHTML = '';
@@ -319,7 +330,7 @@
                     "body { font-family: 'Libre Baskerville', Georgia, serif; font-size: 14px; line-height: 1.6; color: #2c3e50; } " +
                     (options.compactParagraphs ? "p, li { margin: 0 0 0.65em; line-height: 1.6; text-align: left; } " : '') +
                     "h2, h3, h4 { color: #1A2A44; } " +
-                    "a, a.citation { color: #0056b3; text-decoration: none; font-weight: 500; } " +
+                    "a, a *, a.citation, a.citation * { color: #0056b3 !important; text-decoration: none; font-weight: 500; } " +
                     "table { width: 100%; border-collapse: collapse; margin: 16px 0; } " +
                     "th, td { border: 1px solid #d5d0bc; padding: 8px 10px; text-align: left; } " +
                     "th { background: #1A2A44; color: #fff; }",
@@ -350,6 +361,9 @@
                     });
                 },
                 setup: function (editor) {
+                    editor.on('PastePostProcess', function (event) {
+                        normalizeRichLinkStyles(event.node);
+                    });
                     if (options.compactParagraphs) {
                         editor.on('PastePostProcess', function (event) {
                             normalizeReferenceSpacing(event.node, true, true);
@@ -1159,10 +1173,8 @@
         .meta-strip { color: white; font-size: 0.9rem; margin-top: 25px; font-family: 'Montserrat', sans-serif; opacity: 0.9; }
         .container { display: grid; grid-template-columns: 280px 1fr; gap: 40px; padding: 40px 10%; }
         aside { font-family: 'Montserrat', sans-serif; font-size: 0.85rem; border-right: 1px solid #ddd; padding-right: 20px; }
-        .citation { color: #0056b3; text-decoration: none; font-weight: 500; transition: color 0.2s ease-in-out; }
-        .citation:hover { color: var(--rasa-gold); text-decoration: underline; }
-        main a { color: #0056b3; text-decoration: none; font-weight: 500; }
-        main a:hover { color: var(--rasa-gold); text-decoration: underline; }
+        .citation, .citation:visited, .citation *, main a, main a:visited, main a * { color: #0056b3 !important; text-decoration: none; font-weight: 500; }
+        .citation:hover, .citation:hover *, main a:hover, main a:hover * { color: var(--rasa-gold) !important; text-decoration: underline; }
         section#references a { color: #0056b3; text-decoration: underline; word-break: break-word; }
         section#references a:hover { color: var(--rasa-gold); }
         main table { width: 100%; border-collapse: collapse; margin: 22px 0; font-family: 'Montserrat', sans-serif; font-size: 0.88rem; }
