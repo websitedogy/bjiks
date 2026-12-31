@@ -241,6 +241,33 @@
         return textBlockToHtml(s);
     }
 
+    function normalizeReferenceSpacing(root, editorMode, removeEmpty) {
+        root.querySelectorAll('p, li').forEach(function (entry) {
+            if (removeEmpty && !entry.textContent.trim() && !entry.querySelector('img, table, svg')) {
+                entry.remove();
+                return;
+            }
+
+            [
+                'margin', 'margin-block', 'margin-block-start', 'margin-block-end',
+                'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+                'padding', 'padding-block', 'padding-block-start', 'padding-block-end',
+                'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+                'line-height', 'text-indent', 'text-align', 'white-space',
+            ].forEach(function (property) {
+                entry.style.removeProperty(property);
+            });
+            entry.style.margin = '0 0 0.65em';
+            entry.style.lineHeight = '1.6';
+            entry.style.textAlign = 'left';
+
+            if (editorMode && entry.tagName === 'P') {
+                entry.style.paddingLeft = '35px';
+                entry.style.textIndent = '-35px';
+            }
+        });
+    }
+
     /**
      * Self-hosted TinyMCE Rich Text Editor with full formatting, tables, lists, links, images & code view
      */
@@ -248,7 +275,13 @@
         const options = opts || {};
         const minHeight = options.minHeight || 260;
         const editorId = 'bjiks-rte-' + (++rteCounter);
-        const initialHtml = normalizePageImageUrls(ensureHtml(options.initialHtml || ''));
+        let initialHtml = normalizePageImageUrls(ensureHtml(options.initialHtml || ''));
+        if (options.compactParagraphs) {
+            const referenceContainer = document.createElement('div');
+            referenceContainer.innerHTML = initialHtml;
+            normalizeReferenceSpacing(referenceContainer, true, false);
+            initialHtml = referenceContainer.innerHTML;
+        }
 
         hostEl.innerHTML = '';
         const ta = document.createElement('textarea');
@@ -284,6 +317,7 @@
                     'removeformat code fullscreen',
                 content_style:
                     "body { font-family: 'Libre Baskerville', Georgia, serif; font-size: 14px; line-height: 1.6; color: #2c3e50; } " +
+                    (options.compactParagraphs ? "p, li { margin: 0 0 0.65em; line-height: 1.6; text-align: left; } " : '') +
                     "h2, h3, h4 { color: #1A2A44; } " +
                     "a, a.citation { color: #0056b3; text-decoration: none; font-weight: 500; } " +
                     "table { width: 100%; border-collapse: collapse; margin: 16px 0; } " +
@@ -316,6 +350,11 @@
                     });
                 },
                 setup: function (editor) {
+                    if (options.compactParagraphs) {
+                        editor.on('PastePostProcess', function (event) {
+                            normalizeReferenceSpacing(event.node, true, true);
+                        });
+                    }
                     editor.ui.registry.addButton('citation', {
                         text: 'Cite',
                         tooltip: 'Insert Interlinked Citation (#RefId)',
@@ -989,6 +1028,7 @@
         function processReferencesRichHtml(rawHtml) {
             const container = document.createElement('div');
             container.innerHTML = ensureHtml(rawHtml);
+            normalizeReferenceSpacing(container, false, true);
             container.querySelectorAll('p, li').forEach(function (el) {
                 const txt = (el.textContent || '').trim();
                 const bracketMatch = txt.match(/^\[([A-Za-z0-9_-]+)\]\s*(.+)$/);
@@ -1026,14 +1066,14 @@
         if (d.references_mode === 'rich' && d.references_rich.trim() !== '') {
             referencesSection = '        <section id="references" style="margin: 40px 0; font-family: \'Libre Baskerville\', serif; border-top: 2px solid var(--rasa-navy); padding-top: 30px;">\n' +
                 '            <h2 style="color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px;">References</h2>\n' +
-                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 2; text-align: justify; font-size: 0.95rem;">\n' +
+                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 1.6; text-align: left; font-size: 0.95rem;">\n' +
                 '                ' + processReferencesRichHtml(d.references_rich) + '\n' +
                 '            </div>\n' +
                 '        </section>';
         } else if (d.references_mode === 'html' && d.references_html.trim() !== '') {
             referencesSection = '        <section id="references" style="margin: 40px 0; font-family: \'Libre Baskerville\', serif; border-top: 2px solid var(--rasa-navy); padding-top: 30px;">\n' +
                 '            <h2 style="color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px;">References</h2>\n' +
-                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 2; text-align: justify; font-size: 0.95rem;">\n' +
+                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 1.6; text-align: left; font-size: 0.95rem;">\n' +
                 '                ' + d.references_html.trim() + '\n' +
                 '            </div>\n' +
                 '        </section>';
@@ -1048,13 +1088,13 @@
                     if (pipeIdx > 0 && pipeIdx < 40 && !line.slice(0, pipeIdx).includes(' ')) {
                         const refId = line.slice(0, pipeIdx).trim();
                         const refText = line.slice(pipeIdx + 1).trim();
-                        return '                <p id="' + esc(refId) + '">' + esc(refText) + '</p>';
+                        return '                <p id="' + esc(refId) + '" style="margin:0 0 0.65em;line-height:1.6;text-align:left;">' + esc(refText) + '</p>';
                     }
-                    return '                <p>' + esc(line) + '</p>';
+                    return '                <p style="margin:0 0 0.65em;line-height:1.6;text-align:left;">' + esc(line) + '</p>';
                 }).join('\n');
             referencesSection = '        <section id="references" style="margin: 40px 0; font-family: \'Libre Baskerville\', serif; border-top: 2px solid var(--rasa-navy); padding-top: 30px;">\n' +
                 '            <h2 style="color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px;">References</h2>\n' +
-                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 2; text-align: justify; font-size: 0.95rem;">\n' +
+                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 1.6; text-align: left; font-size: 0.95rem;">\n' +
                 refItems + '\n' +
                 '            </div>\n' +
                 '        </section>';
@@ -1676,6 +1716,7 @@ ${referencesSection}
             minHeight: 260,
             placeholder: 'Enter references...',
             initialHtml: init.references_rich || '',
+            compactParagraphs: true,
         });
     }
 
