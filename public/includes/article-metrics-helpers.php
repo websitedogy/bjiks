@@ -3,9 +3,35 @@
 require_once __DIR__ . '/url-helpers.php';
 
 if (!function_exists('bjiks_inject_article_metrics')) {
-    function bjiks_inject_article_metrics(string $pageContent, int $issueId): string
+    function bjiks_inject_article_metrics(string $pageContent, int $issueId, bool $isPublic = true): string
     {
-        if ($issueId <= 0) {
+        $pageContent = preg_replace(
+            '~\s*const storageBase\s*=\s*"bjiks_metrics_[^"]*";.*?window\.registerBJIKSDownload\s*=\s*function\s*\(\)\s*\{.*?\s*\};~s',
+            '',
+            $pageContent
+        ) ?? $pageContent;
+        $pageContent = str_replace('processLocalMetrics();', '', $pageContent);
+        $pageContent = preg_replace(
+            '~\s+onclick=(["\'])window\.registerBJIKSDownload\(\)\1~i',
+            '',
+            $pageContent
+        ) ?? $pageContent;
+        $pageContent = preg_replace_callback(
+            '~(<span\b[^>]*\bid="(?:view-count|download-count)-[^"]*"[^>]*>).*?(</span>)~is',
+            static function (array $matches): string {
+                return $matches[1] . '0' . $matches[2];
+            },
+            $pageContent
+        ) ?? $pageContent;
+        $pageContent = preg_replace_callback(
+            '~(<span\b[^>]*\bid="gs-citation-count-[^"]*"[^>]*>).*?(</span>)~is',
+            static function (array $matches): string {
+                return $matches[1] . '—' . $matches[2];
+            },
+            $pageContent
+        ) ?? $pageContent;
+
+        if (!$isPublic || $issueId <= 0) {
             return $pageContent;
         }
 

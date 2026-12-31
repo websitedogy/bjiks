@@ -81,8 +81,6 @@ if (empty($page_content) || trim($page_content) === '') {
 
 // Output the HTML content directly
 $page_content = bjiks_inject_page_content_base($page_content);
-if (!empty($issue['is_public'])) {
-    $page_content = bjiks_inject_article_metrics($page_content, (int) $issue['id']);
-}
+$page_content = bjiks_inject_article_metrics($page_content, (int) $issue['id'], !empty($issue['is_public']));
 echo $page_content;
 ?>

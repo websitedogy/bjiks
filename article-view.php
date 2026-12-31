@@ -111,14 +111,24 @@ if (trim($page_content) === '') {
     exit;
 }
 
-try {
-    $viewStmt = $conn->prepare('UPDATE issues SET view_count = COALESCE(view_count, 0) + 1 WHERE id = ?');
-    $viewIssueId = (int) $article['id'];
-    $viewStmt->bind_param('i', $viewIssueId);
-    $viewStmt->execute();
-    $viewStmt->close();
-} catch (Throwable $e) {
-    error_log('Unable to increment article view count: ' . $e->getMessage());
+if (session_status() !== PHP_SESSION_ACTIVE && !session_start()) {
+    error_log('Unable to start session for article view tracking.');
+} elseif (empty($_SESSION['admin_logged_in'])) {
+    $viewSessionKey = 'bjiks_article_viewed_' . (int) $article['id'];
+    if (empty($_SESSION[$viewSessionKey])) {
+        try {
+            $viewStmt = $conn->prepare('UPDATE issues SET view_count = COALESCE(view_count, 0) + 1 WHERE id = ?');
+            $viewIssueId = (int) $article['id'];
+            $viewStmt->bind_param('i', $viewIssueId);
+            $viewStmt->execute();
+            if ($viewStmt->affected_rows === 1) {
+                $_SESSION[$viewSessionKey] = true;
+            }
+            $viewStmt->close();
+        } catch (Throwable $e) {
+            error_log('Unable to increment article view count: ' . $e->getMessage());
+        }
+    }
 }
 
 $seo = bjiks_issue_to_seo($article);
