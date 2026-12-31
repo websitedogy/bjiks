@@ -24,6 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         case 'add':   handleAddIssue();          break;
         case 'edit':  handleEditIssue();          break;
         case 'new_builder_draft': handleNewBuilderDraft(); break;
+        case 'publish_now': handlePublishNow($issue_id); break;
         case 'delete':handleDeleteIssue($issue_id); break;
     }
 }
@@ -432,6 +433,42 @@ function handleToggleStatus($issue_id) {
     header('Location: ./'); exit;
 }
 
+function handlePublishNow($issue_id) {
+    global $conn;
+    try {
+        $stmt = $conn->prepare("
+            SELECT status, published_at,
+                   (status = 'scheduled' OR (status = 'published' AND published_at > NOW())) AS is_scheduled
+            FROM issues
+            WHERE id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([(int) $issue_id]);
+        $issue = $stmt->get_result()->fetch_assoc();
+
+        if (!$issue || !(int) $issue['is_scheduled']) {
+            throw new InvalidArgumentException('Only a scheduled issue can be published early.');
+        }
+
+        $publication = bjiks_issue_publication_values(
+            $conn,
+            'published',
+            '',
+            $issue['published_at'] ?? null,
+            (string) $issue['status']
+        );
+        $update = $conn->prepare('UPDATE issues SET status = ?, published_at = ? WHERE id = ?');
+        $update->execute([$publication['status'], $publication['published_at'], (int) $issue_id]);
+        bjiks_sync_archived_issues($conn);
+        $_SESSION['success'] = 'Scheduled issue published successfully!';
+    } catch (Exception $e) {
+        $_SESSION['error'] = 'Could not publish scheduled issue: ' . $e->getMessage();
+    }
+
+    header('Location: ./');
+    exit;
+}
+
 function createSlug($title, $exclude_id = null) {
     global $conn;
     $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower((string) $title)), '-');
@@ -774,6 +811,15 @@ try {
                                 </td>
                                 <td class="col-actions">
                                     <div class="action-buttons">
+                                        <?php if (!empty($issue['is_scheduled'])): ?>
+                                        <form method="post" style="display:inline;margin:0;" onsubmit="return confirm('Publish this scheduled issue now?');">
+                                            <input type="hidden" name="action" value="publish_now">
+                                            <input type="hidden" name="issue_id" value="<?php echo (int) $issue['id']; ?>">
+                                            <button type="submit" class="btn btn-sm btn-success" title="Publish this scheduled issue now">
+                                                <i class="fas fa-paper-plane"></i> Publish Now
+                                            </button>
+                                        </form>
+                                        <?php endif; ?>
                                         <!-- Edit -->
                                         <a href="?action=edit&id=<?php echo $issue['id']; ?>" class="btn btn-sm btn-primary" title="Edit">
                                             <i class="fas fa-edit"></i>
