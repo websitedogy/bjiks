@@ -126,11 +126,14 @@ if (!function_exists('bjiks_issue_year_from_dates')) {
 }
 
 if (!function_exists('bjiks_issue_period_label')) {
-    function bjiks_issue_period_label($issue, ?string $periodStart = null, ?string $periodEnd = null): string
+    function bjiks_issue_period_label($issue, ?string $periodStart = null, ?string $periodEnd = null, $volume = null): string
     {
         $quarter = bjiks_issue_quarter_label($issue);
         if ($quarter !== '') {
-            $year = bjiks_issue_year_from_dates($periodStart, $periodEnd);
+            $volumeInt = (int) $volume;
+            $year = $volumeInt > 0
+                ? (string) (2025 + $volumeInt)
+                : bjiks_issue_year_from_dates($periodStart, $periodEnd);
             return $year !== '' ? $quarter . ' ' . $year : $quarter;
         }
 
@@ -295,7 +298,7 @@ if (!function_exists('bjiks_get_current_issue_meta')) {
             $stmt->close();
         }
 
-        $periodLabel = bjiks_issue_period_label($pair['issue'], $periodStart, $periodEnd);
+        $periodLabel = bjiks_issue_period_label($pair['issue'], $periodStart, $periodEnd, $pair['volume']);
         $meta = 'Volume ' . $pair['volume'] . ', Issue ' . $pair['issue'];
         return $periodLabel !== '' ? $meta . ' | ' . $periodLabel : $meta;
     }

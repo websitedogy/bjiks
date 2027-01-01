@@ -47,7 +47,8 @@ if ($conn && $conn instanceof mysqli) {
                         $issue_period = bjiks_issue_period_label(
                             $selected_issue,
                             $g['period_start'] ?? null,
-                            $g['period_end'] ?? null
+                            $g['period_end'] ?? null,
+                            $selected_volume
                         );
                         break;
                     }
@@ -197,7 +198,8 @@ include __DIR__ . '/../../../../navbar.php';
           $issuePeriodText = bjiks_issue_period_label(
               $issueNo,
               $issue_group['period_start'] ?? null,
-              $issue_group['period_end'] ?? null
+              $issue_group['period_end'] ?? null,
+              $selected_volume
           );
           $issueHref = './?volume=' . urlencode($selected_volume) . '&issue=' . urlencode($issueNo);
         ?>

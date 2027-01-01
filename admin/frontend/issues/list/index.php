@@ -161,7 +161,14 @@ function handleNewBuilderDraft() {
         $issue_number = 1;
         $published_at = null;
         $pdf_file = null;
-        $data = date('Y-m-d');
+        $year = 2025 + $volume;
+        $issueEndDates = [
+            1 => '03-31',
+            2 => '06-30',
+            3 => '09-30',
+            4 => '12-31',
+        ];
+        $data = $year . '-' . ($issueEndDates[$issue_number] ?? '12-31');
         $doi_suffix = '';
 
         $stmt = $conn->prepare("
@@ -233,9 +240,13 @@ function handleAddIssue() {
         $publication = bjiks_issue_publication_values($conn, $requested_status, trim((string) ($_POST['scheduled_at_utc'] ?? '')));
         $status      = $publication['status'];
         $author      = sanitize_input($_POST['author_name']);
-        $data        = sanitize_input($_POST['data']);
         $volume      = (int) ($_POST['volume'] ?? 1);
         $issue       = (int) ($_POST['issue'] ?? 1);
+        $data        = sanitize_input($_POST['data']);
+        if ($data === '') {
+            $issueEndDates = [1 => '03-31', 2 => '06-30', 3 => '09-30', 4 => '12-31'];
+            $data = (2025 + $volume) . '-' . ($issueEndDates[$issue] ?? '12-31');
+        }
         $doi_suffix  = bjiks_normalize_doi_suffix($_POST['doi_suffix'] ?? '');
         $pub         = $publication['published_at'];
         if ($author === '') {
@@ -315,8 +326,12 @@ function handleEditIssue() {
         $requested_status = sanitize_input($_POST['status'] ?? 'draft');
         $author      = sanitize_input($_POST['author_name']);
         $data        = sanitize_input($_POST['data']);
-                $volume      = (int) ($_POST['volume'] ?? 1);
+        $volume      = (int) ($_POST['volume'] ?? 1);
         $issue       = (int) ($_POST['issue'] ?? 1);
+        if ($data === '') {
+            $issueEndDates = [1 => '03-31', 2 => '06-30', 3 => '09-30', 4 => '12-31'];
+            $data = (2025 + $volume) . '-' . ($issueEndDates[$issue] ?? '12-31');
+        }
         $doi_suffix  = bjiks_normalize_doi_suffix($_POST['doi_suffix'] ?? '');
         if ($author === '') {
             $author = 'Editorial Office';
