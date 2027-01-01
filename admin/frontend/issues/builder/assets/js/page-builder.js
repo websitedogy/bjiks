@@ -990,6 +990,7 @@
         const doiUrl = d.doi ? 'https://doi.org/' + d.doi : '#';
         const pdfDownloadUrl = pdfHref(d.pdf_url);
         const plainAbstract = stripTags(d.abstract);
+        const abstractHtml = normalizeArticleTypographyHtml(ensureHtml(d.abstract));
 
         function getAuthorDisplayName(author) {
             const givenName = String(author.name || '').trim();
@@ -1166,14 +1167,14 @@
         if (d.references_mode === 'rich' && d.references_rich.trim() !== '') {
             referencesSection = '        <section id="references" style="margin: 40px 0; font-family: \'Libre Baskerville\', serif; border-top: 2px solid var(--rasa-navy); padding-top: 30px;">\n' +
                 '            <h2 style="color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px;">References</h2>\n' +
-                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 1.6; text-align: left; font-size: 0.95rem;">\n' +
+                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 1.6; text-align: left; font-size: 1rem;">\n' +
                 '                ' + processReferencesRichHtml(d.references_rich) + '\n' +
                 '            </div>\n' +
                 '        </section>';
         } else if (d.references_mode === 'html' && d.references_html.trim() !== '') {
             referencesSection = '        <section id="references" style="margin: 40px 0; font-family: \'Libre Baskerville\', serif; border-top: 2px solid var(--rasa-navy); padding-top: 30px;">\n' +
                 '            <h2 style="color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px;">References</h2>\n' +
-                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 1.6; text-align: left; font-size: 0.95rem;">\n' +
+                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 1.6; text-align: left; font-size: 1rem;">\n' +
                 '                ' + d.references_html.trim() + '\n' +
                 '            </div>\n' +
                 '        </section>';
@@ -1194,7 +1195,7 @@
                 }).join('\n');
             referencesSection = '        <section id="references" style="margin: 40px 0; font-family: \'Libre Baskerville\', serif; border-top: 2px solid var(--rasa-navy); padding-top: 30px;">\n' +
                 '            <h2 style="color: var(--rasa-navy); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 25px;">References</h2>\n' +
-                '            <div style="padding-left: 35px; text-indent: -35px; line-height: 1.6; text-align: left; font-size: 0.95rem;">\n' +
+                    '            <div style="padding-left: 35px; text-indent: -35px; line-height: 1.6; text-align: left; font-size: 1rem;">\n' +
                 refItems + '\n' +
                 '            </div>\n' +
                 '        </section>';
@@ -1266,6 +1267,7 @@
             }
             referencesSection = referencesRoot.innerHTML;
         }
+        referencesSection = normalizeArticleTypographyHtml(referencesSection);
 
         function findCitationReference(citationText) {
             const yearMatch = citationText.match(/\b((?:18|19|20|21)\d{2}[a-z]?)\b/i);
@@ -1599,7 +1601,7 @@ ${pdfDownloadUrl ? `            <a href="${esc(pdfDownloadUrl)}" class="btn-down
     <main>
         <div class="abstract-section">
             <h2>Abstract</h2>
-            ${ensureHtml(d.abstract)}
+            ${abstractHtml}
             ${d.keywords ? `<div class="keywords"><strong>Keywords:</strong> ${esc(d.keywords)}</div>` : ''}
         </div>
 
@@ -2034,6 +2036,7 @@ ${referencesSection}
             minHeight: 240,
             placeholder: 'Enter the full abstract...',
             initialHtml: init.abstract || '',
+            normalizeTypography: true,
         });
     }
 
@@ -2044,6 +2047,7 @@ ${referencesSection}
             placeholder: 'Enter references...',
             initialHtml: init.references_rich || '',
             compactParagraphs: true,
+            normalizeTypography: true,
         });
     }
 
