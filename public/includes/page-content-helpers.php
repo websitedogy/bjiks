@@ -203,6 +203,33 @@ function bjiks_page_content_base_href(): string
 
 function bjiks_inject_page_content_base(string $html): string
 {
+    $html = preg_replace_callback('/<a\b[^>]*>/i', static function (array $anchorMatch): string {
+        $anchor = $anchorMatch[0];
+        if (!preg_match('/\bclass\s*=\s*(["\'])(.*?)\1/i', $anchor, $classMatch)) {
+            return $anchor;
+        }
+
+        $classes = preg_split('/\s+/', trim($classMatch[2])) ?: [];
+        if (!in_array('btn-download', $classes, true)) {
+            return $anchor;
+        }
+
+        return preg_replace_callback('/\bhref\s*=\s*(["\'])(.*?)\1/i', static function (array $hrefMatch): string {
+            $href = html_entity_decode($hrefMatch[2], ENT_QUOTES, 'UTF-8');
+            $path = preg_replace('#^(?:(?:\./)|(?:\.\./))*#', '', $href) ?? $href;
+            $path = ltrim($path, '/');
+            if (strpos($path, 'uploads/pdfs/') !== 0) {
+                return $hrefMatch[0];
+            }
+
+            $basePath = rtrim(bjiks_web_base_path(), '/');
+            $normalizedUrl = $basePath . '/' . $path;
+            return 'href=' . $hrefMatch[1]
+                . htmlspecialchars($normalizedUrl, ENT_QUOTES, 'UTF-8')
+                . $hrefMatch[1];
+        }, $anchor) ?? $anchor;
+    }, $html) ?? $html;
+
     if (stripos($html, '<base ') !== false) {
         return $html;
     }

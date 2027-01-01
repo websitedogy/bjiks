@@ -933,6 +933,7 @@
         const code = d.public_code || '1101';
         const canonicalUrl = 'https://www.bjiks.org/article-view.php?' + encodeURIComponent(code);
         const doiUrl = d.doi ? 'https://doi.org/' + d.doi : '#';
+        const pdfDownloadUrl = pdfHref(d.pdf_url);
         const plainAbstract = stripTags(d.abstract);
 
         function getAuthorDisplayName(author) {
@@ -1144,6 +1145,165 @@
                 '        </section>';
         }
 
+        function normalizeCitationAuthor(value) {
+            return String(value || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/\bet\s+al\.?/gi, '')
+                .replace(/\b(and|see|e\.g\.|for example)\b/gi, ' ')
+                .replace(/[^\p{L}\p{N}]+/gu, ' ')
+                .trim()
+                .replace(/\s+/g, ' ')
+                .toLowerCase();
+        }
+
+        function extractReferenceAuthors(authorText) {
+            return authorText.split(/\s*&\s*|\s+\band\b\s+/i)
+                .map(function (part, index) {
+                    const cleaned = part.trim().replace(/[.,;:()\s]+$/, '');
+                    return index === 0 || cleaned.includes(',')
+                        ? cleaned.split(',')[0].trim()
+                        : cleaned;
+                })
+                .filter(Boolean)
+                .map(normalizeCitationAuthor);
+        }
+
+        const referenceRecords = [];
+        if (referencesSection) {
+            const referencesRoot = document.createElement('div');
+            referencesRoot.innerHTML = referencesSection;
+            const referenceSectionNode = referencesRoot.querySelector('#references');
+            if (referenceSectionNode) {
+                const usedReferenceIds = new Set();
+                const referenceNodes = Array.from(referenceSectionNode.querySelectorAll('p, li'))
+                    .filter(function (entry) {
+                        return !entry.querySelector('p, li') && (entry.textContent || '').trim() !== '';
+                    });
+
+                referenceNodes.forEach(function (entry, index) {
+                    const text = (entry.textContent || '').trim();
+                    const yearMatch = text.match(/\b((?:18|19|20|21)\d{2}[a-z]?)\b/i);
+                    if (!yearMatch) return;
+
+                    const authorText = text.slice(0, yearMatch.index)
+                        .replace(/^\s*(?:\[\d+\]|\d+[.)])\s*/, '')
+                        .replace(/[.(\s]+$/, '')
+                        .trim();
+                    const authors = extractReferenceAuthors(authorText);
+                    if (!authors.length) return;
+
+                    let referenceId = entry.id;
+                    if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(referenceId) || usedReferenceIds.has(referenceId)) {
+                        referenceId = 'bjiks-ref-' + slugify(authors.join('-') + '-' + yearMatch[1]) + '-' + (index + 1);
+                        while (usedReferenceIds.has(referenceId)) {
+                            referenceId += '-ref';
+                        }
+                        entry.id = referenceId;
+                    }
+                    usedReferenceIds.add(referenceId);
+                    referenceRecords.push({
+                        id: referenceId,
+                        authors: authors,
+                        year: yearMatch[1].toLowerCase(),
+                    });
+                });
+            }
+            referencesSection = referencesRoot.innerHTML;
+        }
+
+        function findCitationReference(citationText) {
+            const yearMatch = citationText.match(/\b((?:18|19|20|21)\d{2}[a-z]?)\b/i);
+            if (!yearMatch) return null;
+
+            const authorText = citationText.slice(0, yearMatch.index).trim().replace(/[.,;:()\s]+$/, '');
+            const citationAuthors = extractReferenceAuthors(authorText);
+            if (!citationAuthors.length) return null;
+            const isEtAlCitation = /\bet\s+al\.?/i.test(authorText);
+
+            return referenceRecords.find(function (reference) {
+                return reference.year === yearMatch[1].toLowerCase()
+                    && citationAuthors[0] === reference.authors[0]
+                    && (isEtAlCitation || citationAuthors.length === 1
+                        || (citationAuthors.length === reference.authors.length
+                            && citationAuthors.every(function (author, index) {
+                                return author === reference.authors[index];
+                            })));
+            }) || null;
+        }
+
+        function linkInlineCitations(html) {
+            if (!referenceRecords.length || !html) return html;
+
+            const container = document.createElement('div');
+            container.innerHTML = html;
+            const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null);
+            const textNodes = [];
+            let textNode;
+            while ((textNode = walker.nextNode())) {
+                const parent = textNode.parentElement;
+                if (
+                    parent
+                    && !parent.closest('a, script, style, code, pre')
+                    && /\([^()]{1,180}\b(?:18|19|20|21)\d{2}[a-z]?[^()]*\)/i.test(textNode.nodeValue)
+                ) {
+                    textNodes.push(textNode);
+                }
+            }
+
+            const citationPattern = /\(([^()]{1,180}\b(?:18|19|20|21)\d{2}[a-z]?[^()]*)\)/gi;
+            textNodes.forEach(function (sourceNode) {
+                const sourceText = sourceNode.nodeValue;
+                const fragment = document.createDocumentFragment();
+                let cursor = 0;
+                let match;
+                let hasLinkedCitation = false;
+
+                while ((match = citationPattern.exec(sourceText))) {
+                    fragment.appendChild(document.createTextNode(sourceText.slice(cursor, match.index)));
+                    fragment.appendChild(document.createTextNode('('));
+
+                    match[1].split(/(;)/).forEach(function (part) {
+                        if (part === ';') {
+                            fragment.appendChild(document.createTextNode(part));
+                            return;
+                        }
+
+                        const leadingSpace = (part.match(/^\s*/) || [''])[0];
+                        const trailingSpace = (part.match(/\s*$/) || [''])[0];
+                        const citationText = part.slice(leadingSpace.length, part.length - trailingSpace.length || undefined);
+                        const reference = citationText ? findCitationReference(citationText) : null;
+                        if (!reference) {
+                            fragment.appendChild(document.createTextNode(part));
+                            return;
+                        }
+
+                        if (leadingSpace) fragment.appendChild(document.createTextNode(leadingSpace));
+                        const link = document.createElement('a');
+                        link.className = 'citation';
+                        link.href = '#' + reference.id;
+                        link.textContent = citationText;
+                        fragment.appendChild(link);
+                        if (trailingSpace) fragment.appendChild(document.createTextNode(trailingSpace));
+                        hasLinkedCitation = true;
+                    });
+
+                    fragment.appendChild(document.createTextNode(')'));
+                    cursor = match.index + match[0].length;
+                }
+
+                if (hasLinkedCitation) {
+                    fragment.appendChild(document.createTextNode(sourceText.slice(cursor)));
+                    sourceNode.parentNode.replaceChild(fragment, sourceNode);
+                }
+                citationPattern.lastIndex = 0;
+            });
+
+            return container.innerHTML;
+        }
+
+        bodyHtml = linkInlineCitations(bodyHtml);
+
         const safeJson = JSON.stringify(d).replace(/<\//g, '<\\/');
 
         return `<!DOCTYPE html>
@@ -1164,7 +1324,7 @@
     ${d.last_page ? `<meta name="citation_lastpage" content="${esc(d.last_page)}">` : ''}
     <meta name="citation_issn" content="3139-4248">
     ${d.doi ? `<meta name="citation_doi" content="${esc(d.doi)}">` : ''}
-    ${d.pdf_url ? `<meta name="citation_pdf_url" content="${esc(d.pdf_url)}">` : ''}
+    ${pdfDownloadUrl ? `<meta name="citation_pdf_url" content="${esc(pdfDownloadUrl)}">` : ''}
     <meta name="citation_abstract_html_url" content="${esc(canonicalUrl)}">
     <meta name="citation_language" content="en">
     <meta name="citation_publisher_ringgold" content="857209">
@@ -1214,7 +1374,7 @@
         main figure { margin: 26px 0; padding: 18px; background: #fcfbf7; border: 1px solid #e6dec8; border-radius: 6px; text-align: center; }
         main figcaption { margin-top: 10px; font-family: 'Montserrat', sans-serif; font-size: 0.82rem; color: #555; font-style: italic; }
         html { scroll-behavior: smooth; }
-        section#references p:target { background-color: #fffde7; border-left: 3px solid var(--rasa-gold); padding-left: 5px; }
+        section#references p:target, section#references li:target { background-color: #fffde7; border-left: 3px solid var(--rasa-gold); padding-left: 5px; }
         .download-box { margin-top: 25px; padding-top: 20px; border-top: 1px solid #ddd; }
         .btn-download { display: flex; align-items: center; justify-content: center; gap: 10px; background-color: var(--rasa-gold); color: var(--rasa-navy) !important; text-decoration: none; padding: 12px; border-radius: 4px; font-weight: 700; font-family: 'Montserrat', sans-serif; font-size: 0.8rem; text-transform: uppercase; transition: all 0.3s ease; box-shadow: 0 2px 5px rgba(0,0,0,0.1); border: 1px solid var(--rasa-gold); }
         .btn-download:hover { background-color: var(--rasa-navy); color: white !important; border-color: var(--rasa-navy); text-decoration: none; }
@@ -1271,7 +1431,7 @@ ${d.corresponding_email ? `        <div class="side-item">\n            <span cl
 ${dateItems}
 
         <div class="download-box">
-${d.pdf_url ? `            <a href="${esc(d.pdf_url)}" class="btn-download" download>
+${pdfDownloadUrl ? `            <a href="${esc(pdfDownloadUrl)}" class="btn-download" download>
                 <svg style="width:20px; height:20px;" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z"/>
                 </svg>
