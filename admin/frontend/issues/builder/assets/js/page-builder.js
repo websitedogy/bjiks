@@ -236,7 +236,7 @@
     function ensureHtml(raw) {
         const s = String(raw || '').trim();
         if (!s) return '';
-        if (/<(p|h[1-6]|ul|ol|li|div|blockquote|em|strong|b|i|a|table)\b/i.test(s)) {
+        if (/<[a-z][a-z0-9:-]*\b[^>]*>/i.test(s)) {
             return s;
         }
         return textBlockToHtml(s);
@@ -353,8 +353,14 @@
         ta.value = initialHtml;
         hostEl.appendChild(ta);
 
+        function reportEditorInitFailure(error) {
+            if (error) {
+                console.error('Rich editor failed to initialize:', error);
+            }
+        }
+
         if (typeof window.tinymce !== 'undefined') {
-            window.tinymce.init({
+            const initPromise = window.tinymce.init({
                 selector: '#' + editorId,
                 base_url: './assets/vendor/tinymce',
                 suffix: '.min',
@@ -425,12 +431,11 @@
                         if (options.normalizeTypography) {
                             normalizeArticleTypography(event.node);
                         }
-                    });
-                    if (options.compactParagraphs) {
-                        editor.on('PastePostProcess', function (event) {
+                        if (options.compactParagraphs) {
                             normalizeReferenceSpacing(event.node, true, true);
-                        });
-                    }
+                        }
+                        scheduleBuilderAutosave();
+                    });
                     editor.ui.registry.addButton('citation', {
                         text: 'Cite',
                         tooltip: 'Insert Interlinked Citation (#RefId)',
@@ -628,6 +633,11 @@
                     });
                 },
             });
+            if (initPromise && typeof initPromise.catch === 'function') {
+                initPromise.catch(reportEditorInitFailure);
+            }
+        } else {
+            reportEditorInitFailure(new Error('TinyMCE script is unavailable.'));
         }
 
         return {
@@ -803,14 +813,6 @@
             ta.value = node.content || '';
             ta.addEventListener('input', function () { node.content = ta.value; });
             host.appendChild(ta);
-        } else {
-            sectionRtes[path] = createRichEditor(host, {
-                minHeight: level === 0 ? 300 : 220,
-                placeholder: 'Write ' + levelName.toLowerCase() + ' content here...',
-                initialHtml: node.content || '',
-                normalizeTypography: true,
-                onChange: function (html) { node.content = html; },
-            });
         }
 
         const subsectionList = item.querySelector('.subsections-list');
@@ -826,6 +828,34 @@
         box.innerHTML = '';
         state.sections.forEach(function (section, index) {
             box.appendChild(renderSectionNode(section, String(index), 0));
+        });
+        initSectionRichEditors(state.sections, box, '', 0);
+    }
+
+    function initSectionRichEditors(nodes, container, parentPath, level) {
+        nodes.forEach(function (node, index) {
+            const path = parentPath ? parentPath + '.' + index : String(index);
+            const item = container.children[index];
+            if (!item) return;
+
+            if (node.mode !== 'html') {
+                const host = item.querySelector('.section-editor-host');
+                if (host) {
+                    const levelName = level === 0 ? 'section' : (level === 1 ? 'sub-section' : 'sub-sub-section');
+                    sectionRtes[path] = createRichEditor(host, {
+                        minHeight: level === 0 ? 300 : 220,
+                        placeholder: 'Write ' + levelName + ' content here...',
+                        initialHtml: node.content || '',
+                        normalizeTypography: true,
+                        onChange: function (html) { node.content = html; },
+                    });
+                }
+            }
+
+            const subsectionList = item.querySelector('.subsections-list');
+            if (subsectionList) {
+                initSectionRichEditors(node.subsections || [], subsectionList, path, level + 1);
+            }
         });
     }
 
