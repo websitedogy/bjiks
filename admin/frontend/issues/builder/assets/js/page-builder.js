@@ -278,6 +278,54 @@
         });
     }
 
+    function normalizeArticleTypography(root) {
+        function hasOfficeFormatting(element) {
+            let current = element;
+            while (current) {
+                const classes = typeof current.className === 'string' ? current.className : '';
+                const inlineStyle = current.getAttribute('style') || '';
+                if (/\bMso[A-Za-z0-9_-]*/i.test(classes) || /\bmso-[\w-]+\s*:/i.test(inlineStyle)) {
+                    return true;
+                }
+                if (current === root) break;
+                current = current.parentElement;
+            }
+            return false;
+        }
+
+        const styledElements = Array.from(root.querySelectorAll('[style]'));
+        if (root.nodeType === 1 && root.hasAttribute('style')) {
+            styledElements.unshift(root);
+        }
+        styledElements.forEach(function (element) {
+            if (!hasOfficeFormatting(element)) return;
+
+            ['font-family', 'font-size', 'line-height'].forEach(function (property) {
+                element.style.removeProperty(property);
+            });
+            if (!element.getAttribute('style').trim()) {
+                element.removeAttribute('style');
+            }
+        });
+
+        const fontElements = Array.from(root.querySelectorAll('font[face], font[size]'));
+        if (root.nodeType === 1 && root.matches('font[face], font[size]')) {
+            fontElements.unshift(root);
+        }
+        fontElements.forEach(function (element) {
+            if (!hasOfficeFormatting(element)) return;
+            element.removeAttribute('face');
+            element.removeAttribute('size');
+        });
+    }
+
+    function normalizeArticleTypographyHtml(html) {
+        const container = document.createElement('div');
+        container.innerHTML = String(html || '');
+        normalizeArticleTypography(container);
+        return container.innerHTML;
+    }
+
     /**
      * Self-hosted TinyMCE Rich Text Editor with full formatting, tables, lists, links, images & code view
      */
@@ -289,6 +337,9 @@
         const richContentContainer = document.createElement('div');
         richContentContainer.innerHTML = initialHtml;
         normalizeRichLinkStyles(richContentContainer);
+        if (options.normalizeTypography) {
+            normalizeArticleTypography(richContentContainer);
+        }
         initialHtml = richContentContainer.innerHTML;
         if (options.compactParagraphs) {
             normalizeReferenceSpacing(richContentContainer, true, false);
@@ -371,6 +422,9 @@
                     });
                     editor.on('PastePostProcess', function (event) {
                         normalizeRichLinkStyles(event.node);
+                        if (options.normalizeTypography) {
+                            normalizeArticleTypography(event.node);
+                        }
                     });
                     if (options.compactParagraphs) {
                         editor.on('PastePostProcess', function (event) {
@@ -754,6 +808,7 @@
                 minHeight: level === 0 ? 300 : 220,
                 placeholder: 'Write ' + levelName.toLowerCase() + ' content here...',
                 initialHtml: node.content || '',
+                normalizeTypography: true,
                 onChange: function (html) { node.content = html; },
             });
         }
@@ -1302,7 +1357,7 @@
             return container.innerHTML;
         }
 
-        bodyHtml = linkInlineCitations(bodyHtml);
+        bodyHtml = linkInlineCitations(normalizeArticleTypographyHtml(bodyHtml));
 
         const safeJson = JSON.stringify(d).replace(/<\//g, '<\\/');
 
